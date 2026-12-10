@@ -14,7 +14,7 @@ Le **Durak** (« дурак », *le fou*) est le jeu de cartes le plus joué en 
 
 ### En ligne
 
-1. Ouvre `godot/project.godot` dans **Godot 4.6** et lance le projet (F5). Il n'y a pas encore de jeu exporté (`.exe`).
+1. Lance `Durak.exe` (le jeu exporté, voir plus bas), ou ouvre `godot/project.godot` dans **Godot 4.6** et lance le projet (F5).
 2. Entre ton nom, puis :
    - **Créer une partie** : elle est **publique** (dans la liste des parties, tout le monde peut la rejoindre), sauf si tu coches **« Partie privée »** (seuls ceux qui ont le code entrent). Le salon affiche le code à donner aux amis (bouton « Copier »), et l'hôte peut changer d'avis (case « Partie privée » du salon) ;
    - **Rejoindre** : tape le code reçu (5 caractères), ou clique sur « Rejoindre » dans la liste des **parties publiques** (elle s'actualise toute seule). Une partie déjà commencée se **regarde** (bouton « Regarder ») : on peut y prendre la place d'un bot.
@@ -40,6 +40,16 @@ Le jeu en ligne a besoin de deux choses qui ne sont pas dans git :
 2. **Les identifiants du jeu** chez Epic : copier `godot/scripts/online/eos_credentials.example.gd` en `eos_credentials.gd` et le remplir depuis le portail développeur d'Epic (produit « Durak » : Product ID, Sandbox ID, Deployment ID ; un client qui permet la connexion anonyme, les salons et le P2P ; une clé de chiffrement de 64 caractères hexadécimaux, tirée au hasard). **Ce fichier ne doit jamais être publié** (il est ignoré par git). Pas besoin d'activer *Epic Account Services*.
 
 Sans eux, le jeu marche toujours, contre des bots seulement.
+
+### Le jeu exporté (dossier `build/Durak/`)
+
+Dans Godot, **Projet > Exporter…**, préréglage **« Windows Desktop »**, puis **Exporter le projet**. On obtient le dossier `build/Durak/` : `Durak.exe` (le jeu, avec les images des cartes et les sons) et les trois DLL du jeu en ligne (`libeosg…dll`, `EOSSDK-Win64-Shipping.dll`, `xaudio2_9redist.dll`), à garder **à côté de l'exe**. C'est ce dossier qu'on donne aux joueurs (dans un zip). La même chose en ligne de commande :
+
+```powershell
+& "C:\chemin\vers\Godot_v4.6-stable_win64_console.exe" --headless --path godot --export-release "Windows Desktop" ../build/Durak/Durak.exe
+```
+
+L'icône du jeu est `godot/icon.svg` (fenêtre) et `godot/icon.ico` (l'exe). Il faut les modèles d'export de Godot 4.6, à installer une fois depuis le menu **Éditeur** de Godot, ainsi que l'extension EOSG et les identifiants (voir plus haut) : l'exe contient les identifiants du jeu chez Epic, comme tout jeu qui utilise Epic Online Services. L'exe n'est pas signé : au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur » ; cliquer sur « Informations complémentaires » puis « Exécuter quand même ». Après une modification du jeu, il faut refaire l'export.
 
 > Les parties sont gardées en mémoire par le jeu qui héberge : elles sont perdues s'il s'arrête.
 
