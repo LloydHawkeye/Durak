@@ -7,8 +7,9 @@
 ##   --server=ws://hote:3000/ws    serveur à utiliser (un lien https://….trycloudflare.com marche aussi)
 ##   --name=Olga                   nom du joueur
 ##   --fresh-id                    nouvel identifiant (plusieurs fenêtres sur un même PC)
-##   --autotest [--players=4] [--shots=dossier] [--options=perevodnoy]
+##   --autotest [--players=4] [--shots=dossier] [--options=perevodnoy] [--join=CODE]
 ##                                 partie automatique de test, avec captures d'écran
+##                                 (--join : rejoint une partie existante au lieu d'en créer une)
 extends Control
 
 const CardView = preload("res://scripts/card_view.gd")
@@ -78,6 +79,7 @@ var sounds := {}
 var autotest := false
 var auto_players := 4
 var auto_options := ""
+var auto_join := ""
 var shots_dir := ""
 var shots_taken := {}
 var auto_started := false
@@ -162,6 +164,8 @@ func _parse_args() -> void:
 			auto_players = clampi(int(a.substr(10)), 2, 6)
 		elif a.begins_with("--options="):
 			auto_options = a.substr(10)
+		elif a.begins_with("--join="):
+			auto_join = a.substr(7).to_upper()
 		elif a.begins_with("--shots="):
 			shots_dir = a.substr(8)
 
@@ -875,7 +879,10 @@ func _on_message(msg: Dictionary) -> void:
 			if not pending_msg.is_empty() and msg.get("roomCode") == null:
 				Net.send_msg(pending_msg)
 			pending_msg = {}
-			if autotest and not auto_started and msg.get("roomCode") == null:
+			if autotest and auto_join != "" and msg.get("roomCode") == null:
+				auto_started = true
+				Net.send_msg({"t": "join", "code": auto_join, "name": player_name})
+			elif autotest and not auto_started and msg.get("roomCode") == null:
 				var opts := {"players": auto_players}
 				if auto_options != "":
 					for o in auto_options.split(","):

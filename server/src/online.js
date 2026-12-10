@@ -3,7 +3,7 @@
  *
  *   npm run online
  *
- * Affiche le lien à envoyer aux joueurs web et l'adresse à mettre dans le client Godot.
+ * Affiche le lien à envoyer aux joueurs (navigateur, ou champ « Serveur » du jeu Godot).
  * L'adresse change à chaque lancement (tunnel « rapide » gratuit, sans compte).
  */
 import { spawn } from 'node:child_process';
@@ -76,7 +76,7 @@ async function main() {
       console.log('\n==============================================================');
       console.log('  Partie en ligne prête !');
       console.log(`  Joueurs web  : ${url}`);
-      console.log(`  Client Godot : ${url.replace(/^https:/, 'wss:')}/ws   (« Rejoindre une partie »)`);
+      console.log('  Jeu Godot    : coller ce lien (ou celui du salon) dans le champ « Serveur ».');
       console.log('  Dans le salon web, « Copier » donne ce lien avec le code de la partie.');
       console.log('  Ferme cette fenêtre pour arrêter le serveur et le tunnel.');
       console.log('==============================================================\n');
