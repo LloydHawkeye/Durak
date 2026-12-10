@@ -142,6 +142,8 @@ input, select {
 }
 .opp .fan { position: relative; height: calc(var(--tw) * 0.72 * 1.454); width: calc(var(--tw) * 1.6); }
 .opp .fan .card { position: absolute; width: calc(var(--tw) * 0.72); left: 50%; bottom: 0; transform-origin: 50% 120%; }
+.opp.small .fan { height: calc(var(--tw) * 0.56 * 1.454); width: calc(var(--tw) * 1.25); }
+.opp.small .fan .card { width: calc(var(--tw) * 0.56); }
 .opp .count { position: absolute; right: -6px; top: -6px; background: #fff; border-radius: 10px; padding: 0 0.4rem; font-weight: 700; font-size: 0.8rem; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
 .nameplate {
   background: rgba(10, 20, 14, 0.75);
@@ -173,7 +175,7 @@ input, select {
   left: 50%;
   top: 63%;
   transform: translate(-50%, -50%);
-  width: min(68%, 820px);
+  width: min(74%, 900px);
   display: flex;
   align-items: center;
   justify-content: center;

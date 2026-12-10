@@ -374,9 +374,9 @@ const seatName = (s) => S.room.seats[s]?.name || `Place ${s + 1}`;
 const SEAT_SPOTS = {
   2: [[50, 3]],
   3: [[24, 5], [76, 5]],
-  4: [[9, 22], [50, 3], [91, 22]],
-  5: [[9, 24], [31, 3], [69, 3], [91, 24]],
-  6: [[8, 28], [25, 3], [50, 2], [75, 3], [92, 28]],
+  4: [[9, 14], [50, 3], [91, 14]],
+  5: [[9, 12], [31, 3], [69, 3], [91, 12]],
+  6: [[8, 12], [27, 3], [50, 2], [73, 3], [92, 12]],
 };
 
 function seatPos(s) {
@@ -423,7 +423,7 @@ function renderOpponents() {
     if (s === mySeat()) continue;
     const pos = seatPos(s);
     const el = document.createElement('div');
-    el.className = 'opp';
+    el.className = g.players >= 5 ? 'opp small' : 'opp';
     el.dataset.seat = s;
     el.style.left = `${pos.x}%`;
     el.style.top = `${pos.y}%`;
