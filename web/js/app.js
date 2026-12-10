@@ -20,6 +20,20 @@ function store(key, value) {
 
 const urlRoom = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
+/** Ordre de la main : 'suit' (par couleur, ordre du serveur) ou 'rank' (par force). Atouts à droite. */
+let handSort = localStorage.getItem('durak.sort') === 'rank' ? 'rank' : 'suit';
+const RANK_ORDER = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
+function sortedHand(hand) {
+  if (handSort !== 'rank' || !S.game) return hand;
+  const trump = S.game.trump.suit;
+  const key = (c) => [c.slice(-1) === trump ? 1 : 0, RANK_ORDER.indexOf(c.slice(0, -1)), 'SHCD'.indexOf(c.slice(-1))];
+  return hand.slice().sort((a, b) => {
+    const ka = key(a);
+    const kb = key(b);
+    return ka[0] - kb[0] || ka[1] - kb[1] || ka[2] - kb[2];
+  });
+}
+
 const S = {
   clientId: store('durak.clientId') || null,
   name: store('durak.name') || '',
@@ -427,6 +441,7 @@ function renderGame() {
   if (g.options.twoTrumps) parts.push('deux atouts');
   $('#game-info').textContent = parts.join(' · ');
   $('#btn-sound').textContent = sound.isMuted() ? '🔇' : '🔊';
+  $('#btn-sort').textContent = handSort === 'rank' ? 'Tri : force' : 'Tri : couleur';
   renderOpponents();
   renderDeck();
   renderTable();
@@ -607,14 +622,15 @@ function renderMe() {
   const anyCardAct = acts.some((a) => ['attack', 'beat', 'transfer'].includes(a.type));
   if (S.selected && !me.hand.includes(S.selected)) S.selected = null;
   if (S.selected && !cardActions(S.selected).length) S.selected = null;
-  const n = me.hand.length;
+  const myHand = sortedHand(me.hand);
+  const n = myHand.length;
   const width = hand.clientWidth || 800;
   // Grosse main : deux rangées de cartes plus petites qui se chevauchent (les coins restent lisibles).
   const twoRows = n > 14;
   hand.classList.toggle('two-rows', twoRows);
   const cw = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cw')) || 92) * (twoRows ? 0.8 : 1);
   const half = Math.ceil(n / 2);
-  const rows = twoRows ? [me.hand.slice(0, half), me.hand.slice(half)] : [me.hand];
+  const rows = twoRows ? [myHand.slice(0, half), myHand.slice(half)] : [myHand];
   const rowEls = rows.map((row) => {
     const r = document.createElement('div');
     r.className = 'hand-row';
@@ -622,7 +638,7 @@ function renderMe() {
     hand.append(r);
     return r;
   });
-  me.hand.forEach((c, i) => {
+  myHand.forEach((c, i) => {
     const el = cardEl(c);
     const rowEl = rowEls[twoRows && i >= half ? 1 : 0];
     if (rowEl.children.length) el.style.marginLeft = `${rowEl.dataset.overlap}px`;
@@ -914,6 +930,11 @@ function banner(text) {
 $('#btn-quit').addEventListener('click', () => {
   if (S.game?.phase === 'play' && mySeat() !== null && !confirm('Quitter la partie ? Un bot prendra ta place.')) return;
   send({ t: 'leave' });
+});
+$('#btn-sort').addEventListener('click', () => {
+  handSort = handSort === 'rank' ? 'suit' : 'rank';
+  localStorage.setItem('durak.sort', handSort);
+  if (S.game) renderGame();
 });
 $('#btn-sound').addEventListener('click', () => {
   sound.toggleMute();

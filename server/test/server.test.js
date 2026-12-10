@@ -122,3 +122,35 @@ test('reconnexion : le même clientId retrouve sa place', async () => {
     await app.close();
   }
 });
+
+test('jouer en ligne : seul ce PC ouvre le tunnel, et le lien arrive dans le salon', async () => {
+  // Faux cloudflared : affiche une adresse comme le vrai, puis reste ouvert.
+  const fake = "console.error('INF |  https://essai-durak-test.trycloudflare.com  |'); setInterval(() => {}, 1000);";
+  const app = createDurakServer({ logger: quiet, tunnelCommand: { bin: process.execPath, args: ['-e', fake] } });
+  const port = await app.listen(0, '127.0.0.1');
+  try {
+    // Une connexion qui passe par le tunnel (en-têtes de Cloudflare) n'a pas le droit.
+    const far = new WebSocket(`ws://localhost:${port}/ws`, { headers: { 'cf-ray': 'test' } });
+    const farMsgs = [];
+    far.on('message', (d) => farMsgs.push(JSON.parse(d.toString())));
+    await new Promise((r) => far.on('open', r));
+    far.send(JSON.stringify({ t: 'hello', name: 'Loin' }));
+    far.send(JSON.stringify({ t: 'go_online' }));
+    await new Promise((r) => setTimeout(r, 300));
+    assert.ok(farMsgs.some((m) => m.t === 'error' && /héberge/.test(m.message)));
+    far.close();
+
+    const a = client(port, 'Anna');
+    await a.open;
+    a.send({ t: 'hello', name: 'Anna' });
+    await a.wait((m) => m.t === 'welcome');
+    a.send({ t: 'create', name: 'Anna' });
+    await a.wait((m) => m.t === 'state');
+    a.send({ t: 'go_online' });
+    const st = await a.wait((m) => m.t === 'state' && m.room.tunnel?.state === 'on');
+    assert.equal(st.room.publicUrl, 'https://essai-durak-test.trycloudflare.com');
+    a.ws.close();
+  } finally {
+    await app.close();
+  }
+});

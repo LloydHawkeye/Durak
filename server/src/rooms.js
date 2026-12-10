@@ -47,6 +47,8 @@ export class RoomManager {
     this.rooms = new Map();
     this.clients = new Map();
     this.publicUrl = null;
+    this.tunnel = null; // {state: 'starting' | 'on' | 'error', message} : accès Internet
+    this.onGoOnline = null; // fourni par le serveur
     this.lanUrls = [];
     this.cleanupTimer = setInterval(() => this.cleanup(), 60_000);
     this.cleanupTimer.unref?.();
@@ -54,6 +56,11 @@ export class RoomManager {
 
   setPublicUrl(url) {
     this.publicUrl = url;
+    for (const room of this.rooms.values()) room.broadcast();
+  }
+
+  setTunnel(t) {
+    this.tunnel = t;
     for (const room of this.rooms.values()) room.broadcast();
   }
 
@@ -98,6 +105,11 @@ export class RoomManager {
       case 'leave':
         if (room) room.leave(client, true);
         else send(client.ws, { t: 'left' });
+        return;
+      case 'go_online':
+        if (!conn.ws.isLocal) throw new UserError("Seul l'ordinateur qui héberge le serveur peut ouvrir l'accès Internet.");
+        if (!this.onGoOnline) throw new UserError("Ce serveur ne sait pas ouvrir l'accès Internet.");
+        this.onGoOnline();
         return;
       case 'rename': {
         const name = cleanName(msg.name);
@@ -542,6 +554,7 @@ export class Room {
       youAreHost: this.canHost(clientId),
       yourSeat: seat >= 0 ? seat : null,
       publicUrl: this.mgr.publicUrl,
+      tunnel: this.mgr.tunnel,
       lanUrls: this.mgr.lanUrls,
       gamesPlayed: this.gamesPlayed,
       seats: this.seats.map((st, i) => {

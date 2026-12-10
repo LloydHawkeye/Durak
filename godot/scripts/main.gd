@@ -17,8 +17,11 @@ const CardView = preload("res://scripts/card_view.gd")
 const CONFIG_PATH := "user://durak.cfg"
 const DEFAULT_SERVER := "ws://localhost:3000/ws"
 const RATIO := 349.0 / 240.0
-const CW := 92.0 # carte de la main
-const TW := 82.0 # carte de la table
+const BASE_CW := 92.0 # carte de la main, taille « moyennes »
+const BASE_TW := 82.0 # carte de la table
+const CARD_SIZES := [[0.85, "Petites"], [1.0, "Moyennes"], [1.2, "Grandes"], [1.4, "Très grandes"]]
+const HAND_SORTS := [["suit", "Par couleur (atouts à droite)"], ["rank", "Par force (atouts à droite)"]]
+const RANK_ORDER := ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"]
 
 const TEXT := Color("#eef5ef")
 const MUTED := Color(0.93, 0.96, 0.94, 0.6)
@@ -67,7 +70,12 @@ var pending_msg: Dictionary = {}
 var muted := false
 var volume := 0.7 # volume général (0 à 1), 70 % par défaut
 var fullscreen := false
+var card_size := 1 # indice dans CARD_SIZES
+var hand_sort := "suit"
+var CW := BASE_CW
+var TW := BASE_TW
 var server_pid := -1 # serveur Node lancé par le jeu (jeu en local)
+var want_online := false # « Jouer en ligne » : ouvrir l'accès Internet dès que le salon est créé
 
 # --- état de l'interface
 var screen := ""
@@ -90,6 +98,7 @@ var shots_dir := ""
 var shots_taken := {}
 var auto_started := false
 var auto_timer := 0.0
+var auto_online := false # --online : ouvre l'accès Internet et attend le lien avant de lancer
 var auto_take := false # --take : le testeur prend tout (pour voir une très grosse main)
 
 # --- noeuds
@@ -101,6 +110,7 @@ var conn_label: Label
 var lobby_code: Label
 var lobby_link: LineEdit
 var lobby_hint: Label
+var lobby_online_btn: Button
 var lobby_seats: VBoxContainer
 var lobby_options: VBoxContainer
 var lobby_opt_note: Label
@@ -148,6 +158,7 @@ func _ready() -> void:
 	theme = _make_theme()
 	_load_sounds()
 	_apply_audio()
+	_set_card_scale()
 	if fullscreen and not autotest:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	_build_ui()
@@ -186,6 +197,12 @@ func _parse_args() -> void:
 			auto_options = a.substr(10)
 		elif a.begins_with("--join="):
 			auto_join = a.substr(7).to_upper()
+		elif a.begins_with("--cards="):
+			card_size = clampi(int(a.substr(8)), 0, CARD_SIZES.size() - 1)
+		elif a == "--online":
+			auto_online = true
+		elif a == "--sort=rank":
+			hand_sort = "rank"
 		elif a == "--take":
 			auto_take = true
 		elif a.begins_with("--shots="):
@@ -201,6 +218,8 @@ func _load_config() -> void:
 		muted = cfg.get_value("audio", "muted", false)
 		volume = clampf(float(cfg.get_value("audio", "volume", 0.7)), 0.0, 1.0)
 		fullscreen = bool(cfg.get_value("video", "fullscreen", false))
+		card_size = clampi(int(cfg.get_value("video", "card_size", 1)), 0, CARD_SIZES.size() - 1)
+		hand_sort = str(cfg.get_value("game", "hand_sort", "suit"))
 
 
 func _save_config() -> void:
@@ -213,6 +232,8 @@ func _save_config() -> void:
 	cfg.set_value("audio", "muted", muted)
 	cfg.set_value("audio", "volume", volume)
 	cfg.set_value("video", "fullscreen", fullscreen)
+	cfg.set_value("video", "card_size", card_size)
+	cfg.set_value("game", "hand_sort", hand_sort)
 	cfg.save(CONFIG_PATH)
 
 
@@ -452,6 +473,9 @@ func _build_home() -> void:
 	_style_button(create, GOLD)
 	create.add_theme_font_size_override("font_size", 18)
 	v.add_child(create)
+	var online := _button("Créer une partie en ligne (amis à distance)", _on_create_online)
+	online.tooltip_text = "Ouvre un accès Internet gratuit (tunnel Cloudflare) et donne un lien à envoyer à tes amis."
+	v.add_child(online)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	home_code = LineEdit.new()
@@ -511,6 +535,10 @@ func _build_lobby() -> void:
 		DisplayServer.clipboard_set(lobby_link.text)
 		_toast("Lien copié !")))
 	v1.add_child(share)
+	lobby_online_btn = _button("Jouer en ligne : ouvrir l'accès Internet", _go_online)
+	_style_button(lobby_online_btn, GOLD)
+	lobby_online_btn.tooltip_text = "Tunnel Cloudflare gratuit : donne un lien https:// à envoyer à tes amis, où qu'ils soient."
+	v1.add_child(lobby_online_btn)
 	lobby_hint = _label("", 13, MUTED)
 	lobby_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v1.add_child(lobby_hint)
@@ -674,33 +702,37 @@ func _build_game() -> void:
 	hand_area.custom_minimum_size = Vector2(0, CW * RATIO + 34)
 	hand_area.resized.connect(_on_hand_resized)
 	mz.add_child(hand_area)
-	# Panneau de droite
-	var side := PanelContainer.new()
-	var ss := _sb(SIDE_BG, 0)
-	ss.set_content_margin_all(12)
-	side.add_theme_stylebox_override("panel", ss)
+	# Colonne de droite : trois blocs (joueurs, déroulement, discussion)
+	var side := MarginContainer.new()
 	side.custom_minimum_size = Vector2(300, 0)
+	side.add_theme_constant_override("margin_top", 10)
+	side.add_theme_constant_override("margin_bottom", 10)
+	side.add_theme_constant_override("margin_right", 10)
 	h.add_child(side)
 	var sv := VBoxContainer.new()
-	sv.add_theme_constant_override("separation", 8)
+	sv.add_theme_constant_override("separation", 10)
 	side.add_child(sv)
-	sv.add_child(_side_title("Joueurs", "cartes en main"))
+	var b1 := _side_block("Joueurs", "cartes en main")
+	sv.add_child(b1[0])
 	side_players = VBoxContainer.new()
 	side_players.add_theme_constant_override("separation", 4)
-	sv.add_child(side_players)
-	sv.add_child(_side_title("Déroulement", "les derniers coups"))
+	b1[1].add_child(side_players)
+	var b2 := _side_block("Déroulement", "les derniers coups")
+	b2[0].size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sv.add_child(b2[0])
 	log_text = _rich()
 	log_text.add_theme_font_size_override("normal_font_size", 13)
 	log_text.add_theme_font_size_override("bold_font_size", 13)
 	log_text.add_theme_font_size_override("italics_font_size", 13)
 	log_text.add_theme_constant_override("line_separation", 3)
-	sv.add_child(log_text)
-	sv.add_child(_side_title("Discussion", ""))
+	b2[1].add_child(log_text)
+	var b3 := _side_block("Discussion", "")
+	sv.add_child(b3[0])
 	game_chat = _rich()
 	game_chat.size_flags_vertical = Control.SIZE_FILL
-	game_chat.custom_minimum_size = Vector2(0, 110)
-	sv.add_child(game_chat)
-	sv.add_child(_chat_row())
+	game_chat.custom_minimum_size = Vector2(0, 100)
+	b3[1].add_child(game_chat)
+	b3[1].add_child(_chat_row())
 	# Fin de partie
 	over_overlay = ColorRect.new()
 	(over_overlay as ColorRect).color = Color(0, 0, 0, 0.55)
@@ -729,6 +761,19 @@ func _build_game() -> void:
 	over_buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	over_buttons.add_theme_constant_override("separation", 8)
 	ov.add_child(over_buttons)
+
+
+## Un bloc de la colonne de droite : panneau arrondi avec son titre. Renvoie [panneau, contenu].
+func _side_block(text: String, sub: String) -> Array:
+	var p := PanelContainer.new()
+	var st := _sb(PANEL_BG, 12, Color(1, 1, 1, 0.1), 1, BG)
+	st.set_content_margin_all(10)
+	p.add_theme_stylebox_override("panel", st)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	p.add_child(v)
+	v.add_child(_side_title(text, sub))
+	return [p, v]
 
 
 func _side_title(text: String, sub: String) -> Control:
@@ -863,6 +908,20 @@ func _build_options() -> void:
 		_apply_audio()
 		_save_config())
 	v.add_child(opt_mute)
+	v.add_child(_option_select("Taille des cartes", CARD_SIZES, card_size, func(i: int):
+		card_size = i
+		_apply_card_size()))
+	var sorts := []
+	var cur := 0
+	for i in HAND_SORTS.size():
+		sorts.append([i, HAND_SORTS[i][1]])
+		if HAND_SORTS[i][0] == hand_sort:
+			cur = i
+	v.add_child(_option_select("Trier ma main", sorts, cur, func(i: int):
+		hand_sort = str(HAND_SORTS[i][0])
+		_save_config()
+		if screen == "game" and not game.is_empty():
+			_render_hand()))
 	opt_full = CheckBox.new()
 	opt_full.text = "Plein écran"
 	opt_full.toggled.connect(func(on: bool):
@@ -872,6 +931,22 @@ func _build_options() -> void:
 	v.add_child(opt_full)
 	var hint := _label("Échap ouvre le menu pendant une partie.", 13, MUTED)
 	v.add_child(hint)
+
+
+## Ligne « libellé + liste déroulante » des options. `items` : [[valeur, texte], …], on renvoie l'indice.
+func _option_select(text: String, items: Array, current: int, cb: Callable) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var l := _label(text, 16)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(l)
+	var ob := OptionButton.new()
+	for it in items:
+		ob.add_item(str(it[1]))
+	ob.select(current)
+	ob.item_selected.connect(cb)
+	row.add_child(ob)
+	return row
 
 
 func _open_options() -> void:
@@ -1006,6 +1081,42 @@ func _play(name: String, level := 0.7) -> void:
 	p.play()
 
 
+## Taille des cartes : la main suit le réglage, la table un peu moins (elle doit garder 6 paires).
+func _set_card_scale() -> void:
+	var k := float(CARD_SIZES[card_size][0])
+	CW = BASE_CW * k
+	TW = BASE_TW * (1.0 + (k - 1.0) * 0.6)
+
+
+func _apply_card_size() -> void:
+	_set_card_scale()
+	_save_config()
+	if hand_area:
+		hand_area.custom_minimum_size = Vector2(0, CW * RATIO + 34)
+	if screen == "game" and not game.is_empty():
+		_render_felt()
+		_render_hand()
+
+
+## Main triée selon le réglage : par couleur (ordre du serveur), ou par force. Atouts toujours à droite.
+func _sorted_hand(hand: Array) -> Array:
+	if hand_sort != "rank" or game.is_empty():
+		return hand
+	var trump := str(game.trump.suit)
+	var out := hand.duplicate()
+	out.sort_custom(func(a: String, b: String) -> bool:
+		var ta := a.right(1) == trump
+		var tb := b.right(1) == trump
+		if ta != tb:
+			return tb
+		var ra := RANK_ORDER.find(a.left(a.length() - 1))
+		var rb := RANK_ORDER.find(b.left(b.length() - 1))
+		if ra != rb:
+			return ra < rb
+		return "SHCD".find(a.right(1)) < "SHCD".find(b.right(1)))
+	return out
+
+
 ## Le volume et la coupure du son passent par le bus principal : ils s'appliquent tout de suite,
 ## y compris aux sons déjà en train de jouer.
 func _apply_audio() -> void:
@@ -1065,7 +1176,11 @@ func _reconnect_if_closed() -> void:
 
 func _stop_local_server() -> void:
 	if server_pid > 0:
-		OS.kill(server_pid)
+		if OS.get_name() == "Windows":
+			# /T : arrête aussi les processus lancés par le serveur (le tunnel cloudflared).
+			OS.execute("taskkill", ["/PID", str(server_pid), "/T", "/F"])
+		else:
+			OS.kill(server_pid)
 		server_pid = -1
 
 
@@ -1086,7 +1201,7 @@ func _send(msg: Dictionary) -> void:
 
 func _render_conn() -> void:
 	if Net.is_open() and server_pid > 0:
-		conn_label.text = "Serveur local lancé par le jeu (il s'arrête quand tu quittes). Pour jouer avec des amis à distance : jouer-en-ligne.bat."
+		conn_label.text = "Serveur lancé par le jeu (il s'arrête quand tu quittes). Pour des amis à distance : « Créer une partie en ligne »."
 	elif Net.is_open():
 		conn_label.text = "Connecté à %s" % Net.url
 	elif server_pid > 0:
@@ -1150,6 +1265,25 @@ func _request(msg: Dictionary) -> void:
 func _on_create() -> void:
 	if _read_name():
 		_request({"t": "create", "name": player_name})
+
+
+func _on_create_online() -> void:
+	if not _read_name():
+		return
+	_apply_server_field()
+	if not _is_local_url(server_url):
+		_toast("Le jeu en ligne s'ouvre depuis ton propre serveur : vide le champ « Serveur » (ou mets localhost:3000).")
+		return
+	want_online = true
+	_request({"t": "create", "name": player_name})
+
+
+## Demande au serveur (lancé sur ce PC) d'ouvrir l'accès Internet : il renvoie le lien à partager.
+func _go_online() -> void:
+	if not _is_local_url(Net.url):
+		_toast("Seul l'ordinateur qui héberge la partie peut ouvrir l'accès Internet.")
+		return
+	_send({"t": "go_online"})
 
 
 func _on_join() -> void:
@@ -1238,10 +1372,26 @@ func _on_state(msg: Dictionary) -> void:
 		over_state = 0
 		over_overlay.visible = false
 		_show_screen("lobby")
+		if want_online and room.youAreHost:
+			want_online = false
+			_go_online()
 		var j := JSON.stringify(room)
 		if j != last_room_json:
 			last_room_json = j
 			_render_lobby()
+		if autotest and auto_online and room.youAreHost and not auto_started:
+			if room.get("publicUrl") == null:
+				if not want_online and not shots_taken.has("0-online-demande"):
+					shots_taken["0-online-demande"] = true
+					_go_online()
+				return
+			auto_online = false
+			auto_started = true
+			print("lien en ligne : ", lobby_link.text)
+			get_tree().create_timer(1.0).timeout.connect(func():
+				_shot("0-salon-en-ligne")
+				_send({"t": "start"}))
+			return
 		if autotest and room.youAreHost and not auto_started:
 			auto_started = true
 			get_tree().create_timer(1.0).timeout.connect(func():
@@ -1269,9 +1419,32 @@ func _on_state(msg: Dictionary) -> void:
 # ============================================================================ salon
 func _render_lobby() -> void:
 	lobby_code.text = str(room.code)
-	var base: String = str(room.publicUrl) if room.get("publicUrl") != null else Net.url.replace("wss://", "https://").replace("ws://", "http://").trim_suffix("/ws")
+	var tun: Dictionary = room.tunnel if room.get("tunnel") is Dictionary else {}
+	var tstate := str(tun.get("state", ""))
+	var tmsg := str(tun.get("message", "")) if tun.get("message") != null else ""
+	var online: bool = room.get("publicUrl") != null
+	var base := Net.url.replace("wss://", "https://").replace("ws://", "http://").trim_suffix("/ws")
+	var local_only := _is_local_url(Net.url)
+	if online:
+		base = str(room.publicUrl)
+	elif local_only and room.get("lanUrls") is Array and not room.lanUrls.is_empty():
+		base = str(room.lanUrls[0]) # « localhost » ne marche que sur ce PC : adresse du réseau local
 	lobby_link.text = "%s/?room=%s" % [base, room.code]
-	lobby_hint.text = "Tes amis ouvrent ce lien dans leur navigateur, ou le collent dans le jeu Godot (champ « Serveur »)."
+	lobby_hint.remove_theme_color_override("font_color")
+	if online:
+		lobby_hint.text = "Partie en ligne : envoie ce lien à tes amis. Ils l'ouvrent dans leur navigateur, ou le collent dans le jeu Godot (champ « Serveur »)."
+	elif tstate == "starting":
+		lobby_link.text = "Ouverture de l'accès Internet…"
+		lobby_hint.text = tmsg if tmsg != "" else "Quelques secondes : le lien Internet va apparaître ici."
+	elif tstate == "error":
+		lobby_hint.text = tmsg
+		lobby_hint.add_theme_color_override("font_color", Color("#ff9a9a"))
+	elif local_only:
+		lobby_hint.text = "Ce lien ne marche que sur le même réseau (Wi-Fi de la maison). Pour des amis à distance : « Jouer en ligne »."
+	else:
+		lobby_hint.text = "Tes amis ouvrent ce lien dans leur navigateur, ou le collent dans le jeu Godot (champ « Serveur »)."
+	lobby_online_btn.visible = bool(room.youAreHost) and local_only and not online and tstate != "starting"
+	lobby_online_btn.text = "Réessayer l'accès Internet" if tstate == "error" else "Jouer en ligne : ouvrir l'accès Internet"
 	for c in lobby_seats.get_children():
 		c.queue_free()
 	var host: bool = room.youAreHost
@@ -1533,6 +1706,7 @@ func _render_felt() -> void:
 	var H := felt.size.y
 	var n := int(g.players)
 	var my := _my_seat()
+	var opp_rects := [] # place prise par chaque adversaire (la table ne doit pas passer dessus)
 	# Adversaires
 	for s in n:
 		if s == my:
@@ -1551,6 +1725,7 @@ func _render_felt() -> void:
 		block.position = Vector2(cx - 110, top)
 		block.size = Vector2(220, fh + 34)
 		opp_layer.add_child(block)
+		opp_rects.append(Rect2(block.position, block.size))
 		var count := int(g.handCounts[s])
 		var shown := mini(count, 8)
 		for k in shown:
@@ -1618,8 +1793,6 @@ func _render_felt() -> void:
 	# Table
 	var tx0 := x0 + TW * 1.75
 	var tx1 := disc_x - TW * 0.25
-	var pw := TW * 1.28
-	var ph := th * 1.26
 	var gap := 18.0
 	var items: Array = g.table.duplicate()
 	var acts := _actions()
@@ -1632,9 +1805,29 @@ func _render_felt() -> void:
 			if str(a.get("card", "")) == selected and str(a.type) == "transfer":
 				transfer_act = a
 	var slots := items.size() + (1 if transfer_act != null else 0)
-	var per_row := maxi(1, int((tx1 - tx0 + gap) / (pw + gap)))
-	var rows := ceili(float(slots) / per_row) if slots > 0 else 1
-	var start_y := cy - (rows * ph + (rows - 1) * 10) / 2
+	# Bande libre pour la table : sous les adversaires du haut, au-dessus du bord du tapis.
+	var band_top := 8.0
+	for rc in opp_rects:
+		if rc.position.x < tx1 and rc.end.x > tx0:
+			band_top = maxf(band_top, rc.end.y + 4)
+	var band_bottom := H - 38.0 # place pour « n / 6 cartes » au-dessus du bord du tapis
+	# Grandes cartes : celles de la table rétrécissent si elles ne tiennent pas dans la bande.
+	var tw := TW
+	var pw := 0.0
+	var ph := 0.0
+	var per_row := 1
+	var rows := 1
+	var block_h := 0.0
+	for _attempt in 8:
+		pw = tw * 1.28
+		ph = tw * RATIO * 1.26
+		per_row = maxi(1, int((tx1 - tx0 + gap) / (pw + gap)))
+		rows = ceili(float(slots) / per_row) if slots > 0 else 1
+		block_h = rows * ph + (rows - 1) * 10
+		if block_h <= band_bottom - band_top or tw <= TW * 0.62:
+			break
+		tw *= 0.93
+	var start_y := clampf(cy - block_h / 2, band_top, maxf(band_top, band_bottom - block_h))
 	for i in slots:
 		var r := i / per_row
 		var in_row := mini(per_row, slots - r * per_row)
@@ -1642,13 +1835,13 @@ func _render_felt() -> void:
 		var px := (tx0 + tx1) / 2 - row_width / 2 + (i % per_row) * (pw + gap)
 		var py := start_y + r * (ph + 10)
 		if i >= items.size():
-			var slot := _transfer_slot(transfer_act)
+			var slot := _transfer_slot(transfer_act, tw)
 			slot.position = Vector2(px, py)
 			center_layer.add_child(slot)
 			continue
 		var p: Dictionary = items[i]
 		var interactive := i in targets
-		var a := _new_card(str(p.a), TW, interactive)
+		var a := _new_card(str(p.a), tw, interactive)
 		a.position = Vector2(px, py)
 		a.set_meta("index", i)
 		if interactive:
@@ -1659,8 +1852,8 @@ func _render_felt() -> void:
 		center_layer.add_child(a)
 		table_views.append(a)
 		if p.d != null:
-			var d := _new_card(str(p.d), TW)
-			d.position = Vector2(px + TW * 0.26, py + TW * 0.36)
+			var d := _new_card(str(p.d), tw)
+			d.position = Vector2(px + tw * 0.26, py + tw * 0.36)
 			d.rotation = deg_to_rad(8)
 			center_layer.add_child(d)
 			table_views.append(d)
@@ -1719,10 +1912,10 @@ func _render_trump_zone(g: Dictionary, H: float) -> float:
 	return 14 + box.size.x
 
 
-func _transfer_slot(act: Dictionary) -> Control:
+func _transfer_slot(act: Dictionary, tw: float) -> Control:
 	var b := Button.new()
 	b.text = "Transférer\nà %s" % _seat_name(int(act.to))
-	b.custom_minimum_size = Vector2(TW, TW * RATIO)
+	b.custom_minimum_size = Vector2(tw, tw * RATIO)
 	b.size = b.custom_minimum_size
 	var st := _sb(Color(0, 0, 0, 0.25), 8, GOLD, 3, FELT)
 	b.add_theme_stylebox_override("normal", st)
@@ -1748,7 +1941,7 @@ func _render_hand() -> void:
 			c.queue_free()
 		pass_btn = null
 		return
-	var hand: Array = me.hand
+	var hand: Array = _sorted_hand(me.hand)
 	if selected != "" and (not selected in hand or _card_actions(selected).is_empty()):
 		selected = ""
 	var any_card_act := false
@@ -1770,7 +1963,7 @@ func _render_hand() -> void:
 		if m > 1:
 			step = minf(cw + 6.0, (W - 40 - cw) / (m - 1))
 		var x := (W - (cw + step * (m - 1))) / 2
-		var y := (2.0 + ri * 52.0) if two_rows else 24.0
+		var y := (2.0 + ri * cw * 0.7) if two_rows else 24.0
 		for i in m:
 			placed.append([row[i], Vector2(x + i * step, y)])
 	for pl in placed:
@@ -1939,7 +2132,7 @@ func _render_side() -> void:
 	var g := game
 	var seats: Array = room.seats
 	var my := _my_seat()
-	var base := _flat(SIDE_BG, BG)
+	var base := _flat(PANEL_BG, BG)
 	for s in int(g.players):
 		var acting: bool = str(g.phase) == "play" and s in _ints(g.pending)
 		var row := PanelContainer.new()

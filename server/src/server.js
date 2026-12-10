@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { RoomManager } from './rooms.js';
 import { lanAddresses, openBrowser } from './net-utils.js';
+import { openTunnel } from './tunnel.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_WEB_ROOT = path.resolve(process.env.WEB_ROOT || path.join(__dirname, '..', '..', 'web'));
@@ -73,8 +74,18 @@ async function serveStatic(req, res, webRoot) {
   }
 }
 
-export function createDurakServer({ webRoot = DEFAULT_WEB_ROOT, ...managerOptions } = {}) {
+export function createDurakServer({ webRoot = DEFAULT_WEB_ROOT, tunnelCommand = null, ...managerOptions } = {}) {
   const manager = new RoomManager(managerOptions);
+  let boundPort = null; // port d'écoute réel (connu après listen)
+  let tunnel = null;
+  /** Ouvre l'accès Internet (tunnel Cloudflare) à la demande d'un joueur assis devant ce PC. */
+  manager.onGoOnline = () => {
+    if (boundPort === null) return;
+    const st = manager.tunnel?.state;
+    if (tunnel && (st === 'starting' || st === 'on')) return;
+    tunnel?.stop();
+    tunnel = openTunnel({ port: boundPort, manager, log: managerOptions.logger || console, ...(tunnelCommand || {}) });
+  };
   const server = http.createServer((req, res) => {
     serveStatic(req, res, webRoot).catch(() => {
       res.writeHead(500);
@@ -84,8 +95,12 @@ export function createDurakServer({ webRoot = DEFAULT_WEB_ROOT, ...managerOption
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
   // ws réémet ici les erreurs du serveur HTTP (port occupé…) : elles sont traitées par listen().
   wss.on('error', () => {});
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, req) => {
     ws.isAlive = true;
+    // Connexion directe depuis ce PC (pas par le tunnel, qui arrive aussi de localhost mais avec
+    // les en-têtes de Cloudflare) : seule autorisée à ouvrir l'accès Internet.
+    const addr = req.socket.remoteAddress || '';
+    ws.isLocal = /^(::1|127\.|::ffff:127\.)/.test(addr) && !req.headers['cf-connecting-ip'] && !req.headers['cf-ray'];
     ws.on('pong', () => (ws.isAlive = true));
     manager.connect(ws);
   });
@@ -114,6 +129,7 @@ export function createDurakServer({ webRoot = DEFAULT_WEB_ROOT, ...managerOption
         const done = () => {
           server.off('error', fail);
           const p = server.address().port;
+          boundPort = p;
           manager.lanUrls = lanAddresses().map((ip) => `http://${ip}:${p}`);
           resolve(p);
         };
@@ -121,8 +137,12 @@ export function createDurakServer({ webRoot = DEFAULT_WEB_ROOT, ...managerOption
         else server.listen(port, done);
       });
     },
+    goOnline() {
+      manager.onGoOnline();
+    },
     close() {
       clearInterval(heartbeat);
+      tunnel?.stop();
       manager.close();
       for (const ws of wss.clients) ws.terminate();
       wss.close();

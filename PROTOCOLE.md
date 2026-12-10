@@ -11,6 +11,7 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`, ou `wss://xxx.t
 | `join` | `code`, `name` | Rejoint une partie par son code (5 caractères, majuscules ou non). |
 | `leave` | — | Quitte la partie (en cours de jeu, un bot prend la place). |
 | `rename` | `name` | Change de nom. |
+| `go_online` | — | Ouvre l'accès Internet (tunnel Cloudflare). Réservé aux connexions directes depuis le PC qui héberge le serveur. L'état arrive dans `room.tunnel`, le lien dans `room.publicUrl`. |
 | `sit` | `seat` | Prend une place libre ou celle d'un bot (dans le salon), ou la place d'un bot (en cours de partie). |
 | `add_bot` / `clear_seat` | `seat` | Hôte, dans le salon : ajoute un bot ou libère une place. |
 | `bot_level` | `seat`, `level` (`easy`, `normal`, `hard`) | Hôte : niveau d'un bot. |
@@ -42,6 +43,7 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`, ou `wss://xxx.t
                "twoTrumps": true, "nextStart": "left_of_fool" },
   "youAreHost": true, "yourSeat": 0,
   "publicUrl": "https://xxx.trycloudflare.com" | null, "lanUrls": ["http://192.168.1.20:3000"],
+  "tunnel": { "state": "starting" | "on" | "error", "message": "…" | null } | null,   // accès Internet
   "gamesPlayed": 2,
   "seats": [ { "kind": "human" | "bot" | "empty", "name": "Olga", "connected": true,
                "isYou": true, "isHost": true, "autopilot": false, "level": "normal", "fools": 1 } ],

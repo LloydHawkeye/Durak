@@ -30,9 +30,11 @@ Il faut **Node.js 18 ou plus récent** sur le PC qui héberge, et **cloudflared*
 
 ### Le jeu Godot
 
-Ouvre `godot/project.godot` dans **Godot 4.6** et lance le projet (F5). Si aucun serveur ne répond à l'adresse locale, **le jeu lance lui-même le serveur** (Node.js doit être installé, et `jouer-en-local.bat` lancé une première fois pour installer les dépendances) ; il l'arrête en quittant. Pour jouer avec des amis à distance, utilise `jouer-en-ligne.bat`.
+Ouvre `godot/project.godot` dans **Godot 4.6** et lance le projet (F5). Si aucun serveur ne répond à l'adresse locale, **le jeu lance lui-même le serveur** (Node.js doit être installé, et `jouer-en-local.bat` lancé une première fois pour installer les dépendances) ; il l'arrête en quittant.
 
-**Échap** (ou le bouton **Menu**) ouvre le menu : continuer, options (volume, 70 % par défaut ; couper le son ; plein écran), règles, crédits, quitter la partie, quitter le jeu. La partie continue pendant que le menu est ouvert.
+**Jouer avec des amis à distance depuis Godot** : « Créer une partie en ligne » (accueil), ou « Jouer en ligne » dans le salon. Le serveur ouvre un tunnel Cloudflare gratuit (`cloudflared` doit être installé : `winget install --id Cloudflare.cloudflared`) et le salon affiche le lien `https://….trycloudflare.com/?room=CODE` à envoyer (bouton « Copier »). Seul le PC qui héberge le serveur peut ouvrir cet accès. Sans tunnel, le lien affiché est celui du réseau local (même Wi-Fi). `jouer-en-ligne.bat` reste disponible.
+
+**Échap** (ou le bouton **Menu**) ouvre le menu : continuer, options (volume, 70 % par défaut ; couper le son ; taille des cartes : petites, moyennes, grandes, très grandes ; tri de la main : par couleur ou par force ; plein écran), règles, crédits, quitter la partie, quitter le jeu. Dans la version web, le bouton « Tri » de la barre du haut change l'ordre de la main. La partie continue pendant que le menu est ouvert.
 
 Le champ **Serveur** accepte `localhost:3000`, une adresse `ws://…/ws`, ou directement le lien reçu (`https://….trycloudflare.com/?room=CODE`).
 
@@ -77,7 +79,7 @@ Le jeu Godot se teste tout seul contre le serveur local (une fenêtre s'ouvre, j
 & "C:\chemin\Godot_v4.6-stable_win64_console.exe" --path godot -- --autotest --players=4 --shots=captures
 ```
 
-Options : `--players=2..6`, `--options=podkidnoy,all,deck36,oneTrump,firstBoutFive` (écarts aux règles par défaut), `--take` (le testeur prend tout, pour voir une très grosse main), `--join=CODE` (rejoint une partie créée ailleurs, par exemple dans le navigateur, pour tester le jeu croisé web + Godot), `--server=…`.
+Options : `--players=2..6`, `--options=podkidnoy,all,deck36,oneTrump,firstBoutFive` (écarts aux règles par défaut), `--take` (le testeur prend tout, pour voir une très grosse main), `--cards=0..3` (taille des cartes), `--sort=rank` (main triée par force), `--online` (ouvre le tunnel et attend le lien avant de jouer), `--join=CODE` (rejoint une partie créée ailleurs, par exemple dans le navigateur, pour tester le jeu croisé web + Godot), `--server=…`.
 
 ## Cartes et sons
 
