@@ -38,7 +38,7 @@ function client(port, name) {
 }
 
 test('salon : créer, rejoindre, options, lancer, jouer jusqu’au bout', async () => {
-  const app = createDurakServer({ botDelay: 5, passDelay: 5, newBoutDelay: 5, passTimeoutMs: 50, logger: quiet });
+  const app = createDurakServer({ botDelay: 5, passDelay: 5, newBoutDelay: 5, logger: quiet });
   const port = await app.listen(0, '127.0.0.1');
   try {
     const a = client(port, 'Anna');
@@ -59,10 +59,10 @@ test('salon : créer, rejoindre, options, lancer, jouer jusqu’au bout', async 
     assert.equal(sb.room.seats.filter((s) => s.kind === 'human').length, 2);
 
     // Seul l'hôte change les options.
-    b.send({ t: 'options', options: { mode: 'perevodnoy' } });
+    b.send({ t: 'options', options: { transfer: false } });
     await b.wait((m) => m.t === 'error');
-    a.send({ t: 'options', options: { mode: 'perevodnoy', players: 4 } });
-    await a.wait((m) => m.t === 'state' && m.room.options.mode === 'perevodnoy' && m.room.seats.length === 4);
+    a.send({ t: 'options', options: { transfer: false, players: 4 } });
+    await a.wait((m) => m.t === 'state' && m.room.options.transfer === false && m.room.seats.length === 4);
 
     a.send({ t: 'start' });
     await a.wait((m) => m.t === 'state' && m.game);

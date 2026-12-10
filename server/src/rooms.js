@@ -39,12 +39,11 @@ export class RoomManager {
     botDelay = 1000, // pause avant qu'un bot pose une carte
     passDelay = 600, // pause avant qu'un bot passe
     newBoutDelay = 1400, // pause après la fin d'un pli (on voit les cartes partir)
-    passTimeoutMs = 12000, // un humain qui ne rajoute rien passe tout seul
     graceMs = 30000, // délai avant que le pilote automatique remplace un joueur déconnecté
     roomTtlMs = 30 * 60 * 1000,
     logger = console,
   } = {}) {
-    Object.assign(this, { botDelay, passDelay, newBoutDelay, passTimeoutMs, graceMs, roomTtlMs, logger });
+    Object.assign(this, { botDelay, passDelay, newBoutDelay, graceMs, roomTtlMs, logger });
     this.rooms = new Map();
     this.clients = new Map();
     this.publicUrl = null;
@@ -207,7 +206,6 @@ export class RoomManager {
     clearInterval(this.cleanupTimer);
     for (const room of this.rooms.values()) {
       clearTimeout(room.timer);
-      clearTimeout(room.deadlineTimer);
     }
   }
 }
@@ -224,8 +222,6 @@ export class Room {
     this.game = null;
     this.chat = [];
     this.timer = null;
-    this.deadlineTimer = null;
-    this.passDeadline = null; // {version, at}
     this.disconnectedAt = new Map();
     this.idleSince = null;
     this.fools = Array(4).fill(0); // nombre de fois durak, par place
@@ -324,7 +320,6 @@ export class Room {
 
   destroy() {
     clearTimeout(this.timer);
-    clearTimeout(this.deadlineTimer);
     this.timer = null;
     for (const id of this.members) {
       const c = this.client(id);
@@ -453,7 +448,6 @@ export class Room {
     this.game = E.createGame({ players: n, options: this.options, dealer, fool: this.lastFool });
     this.lastDealer = dealer;
     this.status = 'playing';
-    this.passDeadline = null;
     this.systemChat(this.gamesPlayed ? 'Nouvelle partie ! Le durak distribue.' : 'La partie commence ! Bonne chance.');
     this.update();
   }
@@ -523,7 +517,7 @@ export class Room {
 
   update() {
     if (this.mgr.closed) return;
-    this.refreshDeadline();
+    if (this.syncConfirm()) return this.gameChanged();
     this.broadcast();
     this.schedule();
   }
@@ -554,7 +548,6 @@ export class Room {
       yourSeat: seat >= 0 ? seat : null,
       publicUrl: this.mgr.publicUrl,
       lanUrls: this.mgr.lanUrls,
-      passIn: this.passDeadline ? Math.max(0, this.passDeadline.at - now) : null,
       gamesPlayed: this.gamesPlayed,
       seats: this.seats.map((st, i) => {
         const fools = this.fools[i] ?? 0;
@@ -609,38 +602,20 @@ export class Room {
   }
 
   /**
-   * Quand tout est couvert (ou que le défenseur prend), les humains qui pourraient
-   * encore rajouter ont quelques secondes pour le faire, puis passent tout seuls.
+   * Les humains valident toujours la fin de leur attaque (« J'ai fini ») : le jeu ne termine
+   * jamais un pli à leur place, même s'ils n'ont plus rien à rajouter. Un humain déconnecté
+   * est joué par le pilote automatique, qui valide pour lui.
    */
-  refreshDeadline() {
+  syncConfirm() {
     const g = this.game;
-    clearTimeout(this.deadlineTimer);
-    this.deadlineTimer = null;
-    if (!g || g.phase !== 'play' || this.status !== 'playing' || g.table.length === 0) {
-      this.passDeadline = null;
-      return;
+    if (!g || g.phase !== 'play') return false;
+    const humans = [];
+    for (let s = 0; s < g.n; s++) if (this.seats[s]?.kind === 'human') humans.push(s);
+    if (humans.join() !== g.mustConfirm.map((v, s) => (v ? s : -1)).filter((s) => s >= 0).join()) {
+      E.setConfirmSeats(g, humans);
+      return g.phase === 'over';
     }
-    const waiting = g.taking || E.unbeaten(g) === 0;
-    const humans = E.pendingSeats(g).filter((s) => this.autoAt(s, Date.now()) === Infinity);
-    if (!waiting || humans.length === 0) {
-      this.passDeadline = null;
-      return;
-    }
-    if (!this.passDeadline || this.passDeadline.version !== g.version)
-      this.passDeadline = { version: g.version, at: Date.now() + this.mgr.passTimeoutMs };
-    const wait = Math.max(0, this.passDeadline.at - Date.now());
-    const version = g.version;
-    this.deadlineTimer = setTimeout(() => this.expireDeadline(version), wait + 10);
-  }
-
-  expireDeadline(version) {
-    this.deadlineTimer = null;
-    const g = this.game;
-    if (!g || g.version !== version || g.phase !== 'play') return;
-    const humans = E.pendingSeats(g).filter((s) => this.autoAt(s, Date.now()) === Infinity);
-    for (const s of humans)
-      if (g.version === version && E.legalActions(g, s).some((a) => a.key === 'pass')) E.applyAction(g, s, 'pass');
-    this.gameChanged();
+    return false;
   }
 
   /** Prochaine place jouée automatiquement qui veut agir, avec son coup. */

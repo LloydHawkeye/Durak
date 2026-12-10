@@ -34,7 +34,7 @@ test('couvrir : même couleur plus forte ou atout', () => {
 });
 
 test('distribution : 6 cartes, atout sous le talon, plus petit atout commence', () => {
-  const g = E.createGame({ players: 4, rng: rng(3) });
+  const g = E.createGame({ players: 4, rng: rng(3), options: { deck: 36 } });
   assert.equal(g.hands.every((h) => h.length === 6), true);
   assert.equal(g.talon.length, 36 - 24);
   assert.equal(g.talon[g.talon.length - 1], g.trumpCard);
@@ -46,7 +46,7 @@ test('distribution : 6 cartes, atout sous le talon, plus petit atout commence', 
 });
 
 test('à 6 joueurs avec 36 cartes, la dernière carte du donneur donne l’atout', () => {
-  const g = E.createGame({ players: 6, rng: rng(5), dealer: 2 });
+  const g = E.createGame({ players: 6, rng: rng(5), dealer: 2, options: { deck: 36 } });
   assert.equal(g.talon.length, 0);
   assert.equal(g.trumpInTalon, false);
   assert.ok(g.hands[2].includes(g.trumpCard));
@@ -61,7 +61,7 @@ test('rajouts : seulement les rangs présents, défense réussie → le défense
   ];
   const rest = ['6H', '6S', '6C', '6D', '8H', '9H', '10H', 'JH', 'QH', 'KH', 'AH', '8C', '9D', '10S', 'JS', 'JC', '10D', 'QC'];
   const deck = deckFor(hands, rest, 2);
-  const g = E.createGame({ players: 3, deck, dealer: 2 });
+  const g = E.createGame({ players: 3, deck, dealer: 2, options: { deck: 36 } });
   assert.equal(g.trumpCard, '6H');
   assert.equal(g.attacker, 1); // 7H, plus petit atout
   assert.equal(g.defender, 2);
@@ -122,7 +122,7 @@ test('premier pli à 5 cartes avec l’option', () => {
 test('transfert (Perevodnoy) : même rang, rien de couvert, nouveau défenseur', () => {
   // On cherche une donne où le défenseur a une carte du rang de l'entame.
   for (let seed = 1; seed < 500; seed++) {
-    const g = E.createGame({ players: 3, rng: rng(seed), options: { mode: 'perevodnoy' } });
+    const g = E.createGame({ players: 3, rng: rng(seed), options: { transfer: true } });
     const a = g.attacker;
     const d = g.defender;
     const lead = g.hands[a].find((c) => g.hands[d].some((x) => E.rankOf(x) === E.rankOf(c)));
@@ -146,9 +146,9 @@ test('transfert (Perevodnoy) : même rang, rien de couvert, nouveau défenseur',
   assert.fail('aucune donne trouvée');
 });
 
-test('pas de transfert en Podkidnoy', () => {
+test('pas de transfert quand l’option est retirée (Podkidnoy)', () => {
   for (let seed = 1; seed < 100; seed++) {
-    const g = E.createGame({ players: 3, rng: rng(seed) });
+    const g = E.createGame({ players: 3, rng: rng(seed), options: { transfer: false } });
     const a = g.attacker;
     E.applyAction(g, a, keys(g, a).find((k) => k.startsWith('attack|')));
     assert.ok(!keys(g, g.defender).some((k) => k.startsWith('transfer|')));
@@ -157,7 +157,7 @@ test('pas de transfert en Podkidnoy', () => {
 
 test('échange du 6 d’atout', () => {
   for (let seed = 1; seed < 500; seed++) {
-    const g = E.createGame({ players: 2, rng: rng(seed), options: { trumpExchange: true } });
+    const g = E.createGame({ players: 2, rng: rng(seed), options: { trumpExchange: true, deck: 36 } });
     const six = '6' + g.trumpSuit;
     const s = g.hands.findIndex((h) => h.includes(six));
     if (s < 0 || g.trumpCard === six) continue;
@@ -196,17 +196,18 @@ function playOut(players, options, seed, level = 'normal') {
 test('parties complètes entre bots, toutes options', () => {
   const configs = [
     [2, {}],
-    [2, { deck: 24 }],
+    [2, { deck: 24, transfer: false }],
     [3, {}],
     [4, {}],
     [4, { teams: true }],
-    [5, { deck: 52 }],
+    [5, { deck: 36 }],
     [6, {}],
-    [6, { teams: true }],
-    [3, { mode: 'perevodnoy' }],
-    [4, { mode: 'perevodnoy', showTransfer: true, firstBoutFive: true, trumpExchange: true }],
-    [5, { throwIn: 'neighbours' }],
-    [2, { mode: 'perevodnoy', trumpExchange: true }],
+    [6, { deck: 36, teams: true }],
+    [3, { transfer: false, throwIn: 'all' }],
+    [4, { showTransfer: true, firstBoutFive: true, trumpExchange: true }],
+    [5, { throwIn: 'all', twoTrumps: true }],
+    [2, { trumpExchange: true, twoTrumps: true }],
+    [4, { twoTrumps: true, trumpExchange: true, deck: 36 }],
   ];
   for (const [n, opts] of configs) {
     let draws = 0;
@@ -228,4 +229,81 @@ test('état public : aucune carte cachée', () => {
   const g = E.createGame({ players: 4, rng: rng(2) });
   const pub = JSON.stringify(E.publicState(g));
   for (const h of g.hands) for (const c of h) if (c !== g.trumpCard && !(g.reveal && g.reveal.card === c)) assert.ok(!pub.includes(`"${c}"`), c);
+});
+
+test('options par défaut : 52 cartes, transfert, voisins du défenseur', () => {
+  const o = E.normalizeOptions({}, 4);
+  assert.equal(o.deck, 52);
+  assert.equal(o.transfer, true);
+  assert.equal(o.throwIn, 'neighbours');
+  // Ancienne écriture acceptée.
+  assert.equal(E.normalizeOptions({ mode: 'podkidnoy' }, 4).transfer, false);
+});
+
+test('voisins : à 5 joueurs, seuls les deux voisins du défenseur rajoutent', () => {
+  const g = E.createGame({ players: 5, rng: rng(9) });
+  const a = g.attacker;
+  E.applyAction(g, a, keys(g, a).find((k) => k.startsWith('attack|')));
+  const d = g.defender;
+  assert.deepEqual(E.throwers(g).sort(), [(d + 4) % 5, (d + 1) % 5].sort());
+});
+
+test('un humain valide toujours la fin de son attaque, même sans carte à rajouter', () => {
+  for (let seed = 1; seed < 300; seed++) {
+    const g = E.createGame({ players: 2, rng: rng(seed), options: { transfer: false } });
+    const a = g.attacker;
+    const d = g.defender;
+    E.setConfirmSeats(g, [a]);
+    // L'attaquant pose une carte que le défenseur peut couvrir, sans autre carte du même rang.
+    const lead = g.hands[a].find(
+      (c) => g.hands[d].some((x) => E.beats(c, x, g.trumpSuit)) && g.hands[a].filter((x) => E.rankOf(x) === E.rankOf(c)).length === 1,
+    );
+    if (!lead) continue;
+    E.applyAction(g, a, `attack|${lead}`);
+    const cover = keys(g, d).find((k) => k.startsWith('beat|'));
+    E.applyAction(g, d, cover);
+    if (E.canThrow(g, a)) continue;
+    // Rien à rajouter, mais le pli attend la validation de l'humain.
+    assert.equal(g.table.length, 1);
+    assert.deepEqual(E.pendingSeats(g), [a]);
+    assert.ok(keys(g, a).includes('pass'));
+    E.applyAction(g, a, 'pass');
+    assert.equal(g.table.length, 0);
+    assert.equal(g.attacker, d);
+    return;
+  }
+  assert.fail('aucune donne trouvée');
+});
+
+test('deux atouts : la carte cachée, piochée en dernier, change l’atout', () => {
+  let changed = 0;
+  for (let seed = 1; seed <= 200; seed++) {
+    const r = rng(seed * 7);
+    const g = E.createGame({ players: 3, rng: r, options: { twoTrumps: true } });
+    const hidden = g.hiddenTrump;
+    assert.ok(hidden);
+    assert.equal(g.talon[g.talon.length - 1], hidden);
+    assert.equal(g.talon[g.talon.length - 2], g.trumpCard);
+    assert.ok(!JSON.stringify(E.publicState(g)).includes(`"${hidden}"`));
+    let guard = 0;
+    while (g.phase === 'play' && guard++ < 5000) {
+      let moved = false;
+      for (const s of [...E.pendingSeats(g), ...E.throwers(g)]) {
+        const k = botAction(g, s, 'normal', r);
+        if (k) {
+          E.applyAction(g, s, k);
+          moved = true;
+          break;
+        }
+      }
+      assert.ok(moved);
+      if (g.events.some((e) => e.type === 'trump_change')) {
+        assert.equal(g.trumpSuit, E.suitOf(hidden));
+        assert.equal(g.talon.length, 0);
+        changed++;
+        break;
+      }
+    }
+  }
+  assert.ok(changed > 150, `atout changé dans ${changed} parties`);
 });

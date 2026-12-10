@@ -19,12 +19,13 @@ export const HAND_SIZE = 6;
 export const MAX_ATTACK = 6;
 
 export const DEFAULT_OPTIONS = Object.freeze({
-  deck: 36, // 24 | 36 | 52
-  mode: 'podkidnoy', // 'podkidnoy' (à rajouts) | 'perevodnoy' (à transfert)
-  showTransfer: false, // Perevodnoy : transférer en montrant l'atout du même rang
-  throwIn: 'all', // 'all' | 'neighbours' (seulement les voisins du défenseur)
+  deck: 52, // 24 | 36 | 52
+  transfer: true, // une carte du même rang renvoie l'attaque au joueur suivant (Perevodnoy)
+  showTransfer: false, // transférer en montrant l'atout du même rang, sans le poser
+  throwIn: 'neighbours', // 'neighbours' (les deux voisins du défenseur) | 'all'
   firstBoutFive: false, // 5 cartes au plus au premier pli de la donne
-  trumpExchange: false, // échange du 6 d'atout contre l'atout retourné
+  trumpExchange: false, // échange de la plus petite carte d'atout contre l'atout retourné
+  twoTrumps: false, // un 2e atout caché sous le talon remplace le premier quand il est pioché
   teams: false, // à 4 ou 6 : équipes alternées (places paires contre impaires)
   nextStart: 'left_of_fool', // 'left_of_fool' | 'fool_attacked' | 'lowest_trump'
 });
@@ -92,11 +93,12 @@ export function normalizeOptions(o = {}, players = 4) {
   const d = DEFAULT_OPTIONS;
   const opt = {
     deck: [24, 36, 52].includes(Number(o.deck)) ? Number(o.deck) : d.deck,
-    mode: o.mode === 'perevodnoy' ? 'perevodnoy' : 'podkidnoy',
+    transfer: o.transfer !== undefined ? !!o.transfer : o.mode !== undefined ? o.mode === 'perevodnoy' : d.transfer,
     showTransfer: !!o.showTransfer,
-    throwIn: o.throwIn === 'neighbours' ? 'neighbours' : 'all',
+    throwIn: o.throwIn === 'all' ? 'all' : o.throwIn === 'neighbours' ? 'neighbours' : d.throwIn,
     firstBoutFive: !!o.firstBoutFive,
     trumpExchange: !!o.trumpExchange,
+    twoTrumps: !!o.twoTrumps,
     teams: !!o.teams,
     nextStart: ['left_of_fool', 'fool_attacked', 'lowest_trump'].includes(o.nextStart) ? o.nextStart : d.nextStart,
   };
@@ -133,7 +135,16 @@ export function createGame({ players = 4, options = {}, dealer, fool = null, rng
 
   let trumpCard;
   let trumpInTalon;
-  if (cards.length > 0) {
+  let hiddenTrump = null;
+  if (cards.length > 1 && opts.twoTrumps) {
+    // Variante à deux atouts (Durak Severny) : une carte cachée tout au fond du talon,
+    // l'atout retourné juste au-dessus. Celui qui pioche la carte cachée la montre :
+    // sa couleur devient l'atout jusqu'à la fin de la partie.
+    hiddenTrump = cards.shift();
+    trumpCard = cards.shift();
+    cards.push(trumpCard, hiddenTrump);
+    trumpInTalon = true;
+  } else if (cards.length > 0) {
     // La carte suivante est retournée sous le talon : la dernière à être piochée.
     trumpCard = cards.shift();
     cards.push(trumpCard);
@@ -154,6 +165,9 @@ export function createGame({ players = 4, options = {}, dealer, fool = null, rng
     trumpCard,
     trumpSuit: suitOf(trumpCard),
     trumpInTalon,
+    hiddenTrump, // carte cachée de la variante à deux atouts (secrète tant qu'elle n'est pas piochée)
+    firstTrumpSuit: suitOf(trumpCard),
+    mustConfirm: Array(n).fill(false), // places (humaines) qui valident toujours la fin de leur attaque
     hands,
     discard: [],
     out: Array(n).fill(false),
@@ -196,6 +210,7 @@ export function createGame({ players = 4, options = {}, dealer, fool = null, rng
 
   g.events.push({ type: 'deal', dealer: dealerSeat, trump: trumpCard });
   addLog(g, null, `{p${dealerSeat}} distribue. Atout : ${SUIT_SYMBOLS[g.trumpSuit]} ${SUIT_NAMES[g.trumpSuit]} (${cardName(trumpCard)}).`);
+  if (hiddenTrump) addLog(g, null, "Deux atouts : une carte cachée au fond du talon donnera le nouvel atout quand elle sera piochée.");
   if (g.reveal) addLog(g, g.reveal.seat, `{p${g.reveal.seat}} a le plus petit atout (${cardName(g.reveal.card)}) et commence.`);
   startBout(g, first);
   return g;
@@ -287,7 +302,7 @@ export function canThrow(g, s) {
 
 /** Transfert possible ? Renvoie le nouveau défenseur, ou -1. */
 function transferTarget(g, extra) {
-  if (g.options.mode !== 'perevodnoy' || g.taking || g.table.length === 0) return -1;
+  if (!g.options.transfer || g.taking || g.table.length === 0) return -1;
   if (g.table.some((p) => p.d)) return -1;
   const r = rankOf(g.table[0].a);
   if (g.table.some((p) => rankOf(p.a) !== r)) return -1;
@@ -335,7 +350,7 @@ export function legalActions(g, s) {
 
   if (throwers(g).includes(s) && !g.passed[s]) {
     for (const c of hand) if (canThrowCard(g, s, c)) acts.push({ key: `attack|${c}`, type: 'attack', card: c });
-    if (g.table.length > 0 && (g.taking || unbeaten(g) === 0) && canThrow(g, s)) acts.push({ key: 'pass', type: 'pass' });
+    if (g.table.length > 0 && (g.taking || unbeaten(g) === 0) && mustDecide(g, s)) acts.push({ key: 'pass', type: 'pass' });
   }
 
   if (canSwapTrump(g, s)) acts.push({ key: 'swap_trump', type: 'swap_trump', card: exchangeCard(g) });
@@ -343,7 +358,7 @@ export function legalActions(g, s) {
 }
 
 function canSwapTrump(g, s) {
-  if (!g.options.trumpExchange || !g.trumpInTalon || g.talon.length === 0) return false;
+  if (!g.options.trumpExchange || !g.trumpInTalon || !g.talon.includes(g.trumpCard)) return false;
   const c = exchangeCard(g);
   return c !== g.trumpCard && g.hands[s].includes(c) && !g.pickedUp.includes(c);
 }
@@ -354,8 +369,23 @@ export function pendingSeats(g) {
   if (g.table.length === 0) return [g.attacker];
   const out = [];
   if (!g.taking && unbeaten(g) > 0) out.push(g.defender);
-  if (g.taking || unbeaten(g) === 0) for (const s of throwers(g)) if (!g.passed[s] && canThrow(g, s)) out.push(s);
+  if (g.taking || unbeaten(g) === 0) for (const s of throwers(g)) if (!g.passed[s] && mustDecide(g, s)) out.push(s);
   return out;
+}
+
+/**
+ * Un attaquant doit-il dire « J'ai fini » ? Oui s'il peut encore poser une carte, et toujours
+ * pour une place qui valide la fin de son attaque (un humain) tant qu'il a des cartes en main.
+ */
+function mustDecide(g, s) {
+  return canThrow(g, s) || (!!g.mustConfirm?.[s] && g.hands[s].length > 0);
+}
+
+/** Les places qui valident toujours la fin de leur attaque (les humains). */
+export function setConfirmSeats(g, seats) {
+  g.mustConfirm = Array.from({ length: g.n }, (_, s) => seats.includes(s));
+  g.version += 1;
+  settle(g);
 }
 
 // ------------------------------------------------------------------ appliquer un coup
@@ -420,7 +450,7 @@ export function applyAction(g, s, key) {
     case 'swap_trump': {
       const low = act.card;
       hand[hand.indexOf(low)] = g.trumpCard;
-      g.talon[g.talon.length - 1] = low;
+      g.talon[g.talon.indexOf(g.trumpCard)] = low;
       g.events.push({ type: 'swap_trump', seat: s, card: low, got: g.trumpCard });
       addLog(g, s, `{p${s}} échange ${cardName(low)} contre l'atout retourné (${cardName(g.trumpCard)}).`);
       g.trumpCard = low;
@@ -470,10 +500,13 @@ function endBout(g) {
   for (const s of order) {
     let k = 0;
     while (g.hands[s].length < HAND_SIZE && g.talon.length > 0) {
-      g.hands[s].push(g.talon.shift());
+      const c = g.talon.shift();
+      g.hands[s].push(c);
       k++;
+      if (c === g.trumpCard) g.trumpInTalon = false;
+      if (c === g.hiddenTrump) revealSecondTrump(g, s, c);
     }
-    if (g.talon.length === 0 && g.trumpInTalon) g.trumpInTalon = false;
+    if (g.talon.length === 0) g.trumpInTalon = false;
     if (k) g.events.push({ type: 'draw', seat: s, count: k });
   }
 
@@ -498,6 +531,15 @@ function endBout(g) {
   else next = g.teams ? nextSeat(g, def, (t) => sameTeam(g, t, def)) : nextSeat(g, def);
   if (next < 0) next = nextSeat(g, def);
   startBout(g, next);
+}
+
+function revealSecondTrump(g, s, c) {
+  g.hiddenTrump = null;
+  g.trumpCard = c;
+  g.trumpSuit = suitOf(c);
+  g.trumpInTalon = false;
+  g.events.push({ type: 'trump_change', seat: s, card: c });
+  addLog(g, s, `{p${s}} pioche la carte cachée : ${cardName(c)}. Nouvel atout : ${SUIT_SYMBOLS[g.trumpSuit]} ${SUIT_NAMES[g.trumpSuit]} !`);
 }
 
 function checkOver(g) {
@@ -544,7 +586,13 @@ export function publicState(g) {
     attacker: g.attacker,
     defender: g.defender,
     lead: g.lead,
-    trump: { card: g.trumpCard, suit: g.trumpSuit, inTalon: g.trumpInTalon },
+    trump: {
+      card: g.trumpCard,
+      suit: g.trumpSuit,
+      inTalon: g.trumpInTalon,
+      hiddenPending: !!g.hiddenTrump, // un 2e atout attend, caché au fond du talon
+      firstSuit: g.firstTrumpSuit,
+    },
     talonCount: g.talon.length,
     discardCount: g.discard.length,
     handCounts: g.hands.map((h) => h.length),
@@ -590,7 +638,7 @@ export function actionLabel(g, a) {
     case 'take':
       return 'Je prends';
     case 'pass':
-      return 'Passer';
+      return g.taking ? "J'ai fini de donner" : "J'ai fini d'attaquer";
     case 'swap_trump':
       return `Échanger ${cardName(a.card)} contre ${cardName(g.trumpCard)}`;
     default:
