@@ -125,6 +125,10 @@ var auto_home := false # --home : capture de l'accueil, puis on quitte
 var auto_soak := 0.0 # --soak=SECONDES : revanches enchaînées, mémoire et connexion toutes les 30 s (endurance)
 var auto_games := 0
 var auto_restart := false
+## Chien de garde des tests : dernière étape traversée, écrite par un fil à part si le jeu se fige plus de 5 s.
+var wd_beat := 0
+var wd_thread: Thread = null
+var wd_stop := false
 var auto_leave_lobby := false # --leave-lobby : l'hôte quitte son salon annoncé ; on vérifie qu'il n'en reste rien
 var auto_take := false # --take : le testeur prend tout (pour voir une très grosse main)
 
@@ -160,6 +164,8 @@ var hint_label: Label
 var action_box: HBoxContainer
 var me_plate_box: HBoxContainer
 var hand_area: Control
+var felt_dirty := false
+var hand_dirty := false
 var side_players: VBoxContainer
 var log_text: RichTextLabel
 var game_chat: RichTextLabel
@@ -220,6 +226,9 @@ func _ready() -> void:
 			_join_online.call_deferred(auto_join, "")
 		else:
 			_on_create.call_deferred()
+		wd_beat = Time.get_ticks_msec()
+		wd_thread = Thread.new()
+		wd_thread.start(_watchdog)
 		if auto_soak > 0:
 			get_tree().create_timer(auto_soak, true, false, true).timeout.connect(func(): _autotest_finish(0, "endurance : %d partie(s) finie(s)" % auto_games))
 			_soak_stats()
@@ -824,11 +833,21 @@ func _build_game() -> void:
 	bar.add_theme_constant_override("separation", 14)
 	bar.custom_minimum_size = Vector2(0, 46)
 	hint_label = _label("", 17)
+	# Elle passe à la ligne au lieu d'élargir la colonne (et donc le tapis et la main).
+	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hint_label.max_lines_visible = 2
 	bar.add_child(hint_label)
 	action_box = HBoxContainer.new()
 	action_box.add_theme_constant_override("separation", 8)
 	bar.add_child(action_box)
-	mz.add_child(bar)
+	var bar_m := MarginContainer.new() # mêmes marges que le tapis
+	bar_m.add_theme_constant_override("margin_left", 16)
+	bar_m.add_theme_constant_override("margin_right", 16)
+	bar_m.add_child(bar)
+	mz.add_child(bar_m)
 	me_plate_box = HBoxContainer.new()
 	me_plate_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	mz.add_child(me_plate_box)
@@ -927,14 +946,14 @@ func _side_title(text: String, sub: String) -> Control:
 	return v
 
 
+## Tapis ou main redimensionnés : on redessine à l'image suivante, une seule fois. Redessiner tout de suite
+## pouvait relancer la mise en page des conteneurs, donc un nouveau redimensionnement, sans fin dans la même image.
 func _on_felt_resized() -> void:
-	if screen == "game" and not game.is_empty():
-		_render_felt()
+	felt_dirty = true
 
 
 func _on_hand_resized() -> void:
-	if screen == "game" and not game.is_empty():
-		_render_hand()
+	hand_dirty = true
 
 
 func _build_rules() -> void:
@@ -1398,8 +1417,8 @@ func _refresh_games() -> void:
 
 
 func _render_games() -> void:
-	for c in home_games.get_children():
-		c.queue_free()
+	Engine.set_meta("wd", "_render_games")
+	_clear(home_games)
 	if games.is_empty():
 		var t := "Aucune partie publique pour l'instant. Crée la tienne !" if Online.is_ready() else "La liste des parties apparaît une fois connecté au jeu en ligne."
 		var l := _label(t, 14, MUTED)
@@ -1559,6 +1578,7 @@ func _join_online(code: String, owner: String) -> void:
 
 
 func _on_message(msg: Dictionary) -> void:
+	Engine.set_meta("wd", "_on_message" + str(msg.get("t", "")))
 	match str(msg.get("t", "")):
 		"welcome":
 			var was := client_id
@@ -1625,6 +1645,7 @@ func _bb(s: String) -> String:
 
 # ============================================================================ état
 func _on_state(msg: Dictionary) -> void:
+	Engine.set_meta("wd", "_on_state")
 	room = msg.room
 	join_deadline = 0
 	online_info = ""
@@ -1662,11 +1683,11 @@ func _on_state(msg: Dictionary) -> void:
 
 # ============================================================================ salon
 func _render_lobby() -> void:
+	Engine.set_meta("wd", "_render_lobby")
 	lobby_code.text = str(room.code)
 	lobby_link.text = str(room.code)
 	_render_lobby_online()
-	for c in lobby_seats.get_children():
-		c.queue_free()
+	_clear(lobby_seats)
 	var host: bool = room.youAreHost
 	var opts: Dictionary = room.options
 	var seats: Array = room.seats
@@ -1772,8 +1793,7 @@ func _option_visible(key: String, o: Dictionary) -> bool:
 
 
 func _render_options() -> void:
-	for c in lobby_options.get_children():
-		c.queue_free()
+	_clear(lobby_options)
 	var o: Dictionary = room.options
 	var host: bool = room.youAreHost
 	lobby_opt_note.text = "" if host else "  (choisies par l'hôte)"
@@ -1930,6 +1950,14 @@ func _badge(text: String, col: Color) -> Control:
 	return rp
 
 
+## Vide un nœud : ses enfants le quittent tout de suite (libérés ensuite). Avec queue_free seul, ils resteraient
+## jusqu'à la fin de l'image et compteraient encore dans la taille des conteneurs.
+func _clear(n: Node) -> void:
+	for c in n.get_children():
+		n.remove_child(c)
+		c.queue_free()
+
+
 func _new_card(c: String, w: float, interactive := false) -> CardView:
 	var cv: CardView = CardView.new()
 	cv.setup(c, w, interactive)
@@ -1938,6 +1966,7 @@ func _new_card(c: String, w: float, interactive := false) -> CardView:
 
 # ============================================================================ partie : rendu
 func _render_game() -> void:
+	Engine.set_meta("wd", "_render_game")
 	var g := game
 	game_code.text = str(room.code)
 	var parts := ["%d cartes" % int(g.options.deck), "transfert" if g.options.get("transfer", false) else "sans transfert"]
@@ -1953,10 +1982,9 @@ func _render_game() -> void:
 
 
 func _render_felt() -> void:
-	for c in opp_layer.get_children():
-		c.queue_free()
-	for c in center_layer.get_children():
-		c.queue_free()
+	Engine.set_meta("wd", "_render_felt")
+	_clear(opp_layer)
+	_clear(center_layer)
 	seat_points.clear()
 	table_views.clear()
 	var g := game
@@ -2131,6 +2159,7 @@ func _render_felt() -> void:
 
 
 func _render_trump_zone(g: Dictionary, H: float) -> float:
+	Engine.set_meta("wd", "_render_trump_zone")
 	var tr: Dictionary = g.trump
 	var suit := str(tr.suit)
 	var cw := TW * 0.75
@@ -2186,17 +2215,15 @@ func _transfer_slot(act: Dictionary, tw: float) -> Control:
 
 
 func _render_hand() -> void:
-	for c in hand_area.get_children():
-		c.queue_free()
-	for c in me_plate_box.get_children():
-		c.queue_free()
+	Engine.set_meta("wd", "_render_hand")
+	_clear(hand_area)
+	_clear(me_plate_box)
 	var s := _my_seat()
 	if s >= 0:
 		me_plate_box.add_child(_nameplate(s))
 	if me.is_empty():
 		hint_label.text = "Tu regardes la partie." if s < 0 else ""
-		for c in action_box.get_children():
-			c.queue_free()
+		_clear(action_box)
 		pass_btn = null
 		return
 	var hand: Array = _sorted_hand(me.hand)
@@ -2252,6 +2279,7 @@ func _on_card_hovered(c: String, inside: bool) -> void:
 
 
 func _on_card_clicked(c: String) -> void:
+	Engine.set_meta("wd", "_on_card_clicked")
 	var ca := _card_actions(c)
 	if ca.is_empty():
 		return
@@ -2290,8 +2318,8 @@ func _do_act(key: String) -> void:
 
 
 func _render_buttons() -> void:
-	for c in action_box.get_children():
-		c.queue_free()
+	Engine.set_meta("wd", "_render_buttons")
+	_clear(action_box)
 	pass_btn = null
 	for a in _actions():
 		var t := str(a.type)
@@ -2312,6 +2340,18 @@ func _render_buttons() -> void:
 
 
 func _process(delta: float) -> void:
+	wd_beat = Time.get_ticks_msec()
+	Engine.set_meta("wd", "_process")
+	if felt_dirty or hand_dirty:
+		var redo_felt := felt_dirty
+		var redo_hand := hand_dirty
+		felt_dirty = false
+		hand_dirty = false
+		if screen == "game" and not game.is_empty():
+			if redo_felt:
+				_render_felt()
+			if redo_hand:
+				_render_hand()
 	# Rappel discret si le pli attend ma validation depuis 20 s (jamais de validation à ma place).
 	if pass_since_ms > 0 and Time.get_ticks_msec() - pass_since_ms > 20000:
 		pass_since_ms = Time.get_ticks_msec() + 10000
@@ -2337,9 +2377,11 @@ func _process(delta: float) -> void:
 	if autotest:
 		_autotest_lobby()
 		_autotest_step(delta)
+	Engine.set_meta("wd", "fin de _process (main)")
 
 
 func _render_hint() -> void:
+	Engine.set_meta("wd", "_render_hint")
 	var g := game
 	var s := _my_seat()
 	var acts := _actions()
@@ -2400,8 +2442,8 @@ func _render_hint() -> void:
 
 
 func _render_side() -> void:
-	for c in side_players.get_children():
-		c.queue_free()
+	Engine.set_meta("wd", "_render_side")
+	_clear(side_players)
 	var g := game
 	var seats: Array = room.seats
 	var my := _my_seat()
@@ -2466,6 +2508,7 @@ func _log_line(e: Dictionary, my: int) -> String:
 
 
 func _render_over() -> void:
+	Engine.set_meta("wd", "_render_over")
 	var g := game
 	if str(g.phase) != "over" or str(room.status) != "finished":
 		over_overlay.visible = false
@@ -2486,8 +2529,7 @@ func _render_over() -> void:
 			text = "Bien joué, tu t'en es sorti."
 	over_title.text = title
 	over_text.text = text
-	for c in over_scores.get_children():
-		c.queue_free()
+	_clear(over_scores)
 	var seats: Array = room.seats
 	for i in seats.size():
 		var h := HBoxContainer.new()
@@ -2496,8 +2538,7 @@ func _render_over() -> void:
 		h.add_child(l)
 		h.add_child(_label("durak ×%d" % int(seats[i].get("fools", 0)), 15, Color("#ff9a9a")))
 		over_scores.add_child(h)
-	for c in over_buttons.get_children():
-		c.queue_free()
+	_clear(over_buttons)
 	if room.youAreHost:
 		var rv := _button("Revanche", func(): _send({"t": "start"}))
 		_style_button(rv, GOLD)
@@ -2524,6 +2565,7 @@ func _on_quit_game() -> void:
 
 # ============================================================================ animations
 func _animate_before(prev: Dictionary, g: Dictionary) -> void:
+	Engine.set_meta("wd", "_animate_before")
 	if prev.is_empty():
 		return
 	var end = null
@@ -2549,6 +2591,7 @@ func _animate_before(prev: Dictionary, g: Dictionary) -> void:
 
 
 func _animate_after(g: Dictionary) -> void:
+	Engine.set_meta("wd", "_animate_after")
 	var my := _my_seat()
 	for e in g.get("events", []):
 		var t := str(e.type)
@@ -2663,6 +2706,7 @@ func _autotest_lobby() -> void:
 
 ## Joue tout seul en passant par les mêmes fonctions que la souris, et prend des captures.
 func _autotest_step(delta: float) -> void:
+	Engine.set_meta("wd", "_autotest_step")
 	auto_timer += delta
 	if screen != "game" or game.is_empty() or auto_timer < 0.45:
 		return
@@ -2772,6 +2816,17 @@ func _shot(name: String) -> void:
 	print("capture : ", name)
 
 
+## Chien de garde (fil à part) : le jeu ne passe plus dans _process depuis 5 s ? On écrit la dernière étape.
+func _watchdog() -> void:
+	var reported := 0
+	while not wd_stop:
+		OS.delay_msec(500)
+		var idle := Time.get_ticks_msec() - wd_beat
+		if idle > 5000 and Time.get_ticks_msec() - reported > 10000:
+			reported = Time.get_ticks_msec()
+			print("[gel] jeu figé depuis %d s, dernière étape : %s" % [idle / 1000, str(Engine.get_meta("wd", "?"))])
+
+
 ## Test --soak : mémoire, objets et connexion, toutes les 30 s (temps réel). Avec --force-renew, on fait comme si
 ## Epic avait coupé la connexion : elle doit se renouveler sans gêner la partie.
 func _soak_stats() -> void:
@@ -2796,4 +2851,5 @@ func _check_left_lobby() -> void:
 
 func _autotest_finish(code: int, why: String) -> void:
 	print("autotest : ", why)
+	wd_stop = true
 	Online.quit_game(code) # comme une vraie fermeture : invités prévenus, annonce retirée

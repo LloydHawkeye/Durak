@@ -166,6 +166,7 @@ func _schedule_retry() -> void:
 
 
 func _process(delta: float) -> void:
+	Engine.set_meta("wd", "Net._process")
 	if _retry_timer > 0.0:
 		_retry_timer -= delta
 		if _retry_timer <= 0.0 and _want:

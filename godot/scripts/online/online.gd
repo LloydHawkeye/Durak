@@ -390,6 +390,7 @@ func _drop_peer(id: int) -> void:
 
 
 func _poll_host() -> void:
+	Engine.set_meta("wd", "Online._poll_host")
 	host_peer.poll()
 	while host_peer != null and host_peer.get_available_packet_count() > 0:
 		var from := host_peer.get_packet_peer()
@@ -668,7 +669,9 @@ func _client_lost() -> void:
 
 
 func _poll_client() -> void:
+	Engine.set_meta("wd", "Online._poll_client : poll")
 	client_peer.poll()
+	Engine.set_meta("wd", "Online._poll_client : paquets")
 	if client_peer == null:
 		return
 	if client_peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED \
@@ -680,7 +683,9 @@ func _poll_client() -> void:
 		_client_seen = Time.get_ticks_msec()
 		var text = _join_chunk(self, pkt)
 		if text != null:
+			Engine.set_meta("wd", "Online : message de l'hôte (%d octets)" % str(text).length())
 			client_message.emit(text)
+			Engine.set_meta("wd", "Online._poll_client : paquets")
 	if not _client_up or client_peer == null:
 		return
 	var now := Time.get_ticks_msec()
@@ -717,7 +722,9 @@ func _process(_delta: float) -> void:
 	if state == "ready":
 		if _renew_at > 0 and now >= _renew_at and not _renewing:
 			_renew_async()
+		Engine.set_meta("wd", "Online._poll_ad")
 		_poll_ad()
+	Engine.set_meta("wd", "fin de Online._process")
 
 
 func _notification(what: int) -> void:
