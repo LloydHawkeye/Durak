@@ -7,7 +7,7 @@
 ##   --server=ws://hote:3000/ws    serveur à utiliser (un lien https://….trycloudflare.com marche aussi)
 ##   --name=Olga                   nom du joueur
 ##   --fresh-id                    nouvel identifiant (plusieurs fenêtres sur un même PC)
-##   --autotest [--players=4] [--shots=dossier] [--options=perevodnoy] [--join=CODE]
+##   --autotest [--players=4] [--shots=dossier] [--options=podkidnoy,all,deck36,twoTrumps,teams,…] [--join=CODE]
 ##                                 partie automatique de test, avec captures d'écran
 ##                                 (--join : rejoint une partie existante au lieu d'en créer une)
 extends Control
@@ -43,12 +43,18 @@ const SEAT_SPOTS := {
 const OPTION_FIELDS := [
 	{"key": "players", "label": "Nombre de places", "type": "select", "values": [[2, "2"], [3, "3"], [4, "4"], [5, "5"], [6, "6"]]},
 	{"key": "deck", "label": "Paquet", "type": "select", "values": [[24, "24 cartes (du 9)"], [36, "36 cartes (du 6)"], [52, "52 cartes (du 2)"]]},
-	{"key": "mode", "label": "Jeu", "type": "select", "values": [["podkidnoy", "Podkidnoy (à rajouts)"], ["perevodnoy", "Perevodnoy (à transfert)"]]},
-	{"key": "showTransfer", "label": "Transférer en montrant l'atout du même rang", "type": "check"},
-	{"key": "throwIn", "label": "Qui peut rajouter", "type": "select", "values": [["all", "Tout le monde"], ["neighbours", "Voisins du défenseur"]]},
+	{"key": "throwIn", "label": "Qui attaque le défenseur", "type": "select", "values": [["neighbours", "Ses deux voisins"], ["all", "Tous les autres joueurs"]],
+		"help": "Avec « ses deux voisins », seuls les joueurs assis juste à gauche et juste à droite du défenseur posent et rajoutent des cartes."},
+	{"key": "transfer", "label": "Transfert", "type": "check",
+		"help": "Tant que rien n'est couvert, le défenseur qui a une carte du même rang que l'attaque peut la poser : l'attaque passe au joueur suivant. Décoché : on ne peut que couvrir ou prendre."},
+	{"key": "showTransfer", "label": "Transférer en montrant l'atout du même rang (sans le poser)", "type": "check"},
 	{"key": "firstBoutFive", "label": "5 cartes au plus au premier pli", "type": "check"},
-	{"key": "trumpExchange", "label": "Échange du 6 d'atout contre l'atout retourné", "type": "check"},
-	{"key": "teams", "label": "En équipes (places paires contre impaires)", "type": "check"},
+	{"key": "trumpExchange", "label": "Échange du plus petit atout contre l'atout retourné", "type": "check",
+		"help": "Le 2 d'atout avec 52 cartes, le 6 avec 36, le 9 avec 24."},
+	{"key": "twoTrumps", "label": "Deux atouts", "type": "check",
+		"help": "Une carte cachée est glissée sous l'atout retourné. Celui qui la pioche (la toute dernière du talon) la montre : sa couleur devient le nouvel atout."},
+	{"key": "teams", "label": "En équipes", "type": "check",
+		"help": "Partenaires assis en alternance (places 1-3 contre 2-4, ou 1-3-5 contre 2-4-6) : on n'attaque jamais son partenaire, et l'équipe qui garde des cartes à la fin perd. Sans équipes, chacun joue pour soi."},
 	{"key": "nextStart", "label": "Parties suivantes : qui attaque", "type": "select", "values": [["left_of_fool", "Le voisin de gauche du durak"], ["fool_attacked", "On attaque le durak"], ["lowest_trump", "Le plus petit atout"]]},
 ]
 
@@ -68,7 +74,7 @@ var screen := ""
 var last_version := 0
 var last_room_json := ""
 var selected := ""
-var pass_deadline_ms := -1
+var pass_since_ms := -1 # depuis quand j'ai « J'ai fini » à cliquer (rappel au bout de 20 s)
 var was_acting := false
 var over_state := 0 # 0 : rien, 1 : affiché, 2 : fermé par le joueur
 var seat_points := {}
@@ -730,15 +736,17 @@ const RULES_TEXT := """[b]But :[/b] se débarrasser de toutes ses cartes. Le der
 
 [b]Couvrir :[/b] une carte se couvre par une plus forte de la même couleur, ou par n'importe quel [b]atout[/b]. Un atout ne se couvre que par un atout plus fort. L'atout est la couleur de la carte retournée sous le talon.
 
-[b]Le pli :[/b] l'attaquant pose une carte. Le défenseur (son voisin de gauche) doit la couvrir. Les autres joueurs peuvent [b]rajouter[/b] des cartes d'un rang déjà sur la table (6 au plus, et jamais plus que le défenseur n'a de cartes).
+[b]Le pli :[/b] l'attaquant pose une carte. Le défenseur (son voisin de gauche) doit la couvrir. Ses [b]deux voisins[/b] peuvent [b]rajouter[/b] des cartes d'un rang déjà sur la table (6 au plus, et jamais plus que le défenseur n'a de cartes). Quand ils ont fini, ils le disent (« J'ai fini d'attaquer »).
 • [b]Tout est couvert[/b] et personne ne rajoute : les cartes sont défaussées, le défenseur attaque à son tour.
 • [b]Je prends :[/b] le défenseur ramasse toute la table (on peut encore lui donner des cartes) et passe son tour d'attaque.
 
 Après chaque pli, chacun recomplète à 6 cartes (le défenseur en dernier). Talon vide, celui qui n'a plus de carte sort.
 
-[b]Transfert[/b] (variante Perevodnoy) : tant que rien n'est couvert, le défenseur peut poser une carte du même rang pour renvoyer l'attaque au joueur suivant.
+[b]Transfert :[/b] tant que rien n'est couvert, le défenseur qui a une carte [b]du même rang[/b] que l'attaque peut la poser : l'attaque passe au joueur suivant, qui doit couvrir toutes les cartes (ou transférer à son tour).
 
-[color=#eef5ef99]Comment jouer : clique une carte pour attaquer ou rajouter. En défense, clique la carte qui couvre ; si elle peut couvrir plusieurs cartes, clique ensuite la carte à couvrir. « Passer » dit que tu ne rajoutes plus rien. Échap ou un nouveau clic sur la carte annule le choix.[/color]"""
+[b]Deux atouts[/b] (option) : une carte cachée est glissée sous l'atout retourné ; quand elle est piochée, sa couleur devient le nouvel atout.
+
+[color=#eef5ef99]Comment jouer : clique une carte pour attaquer ou rajouter. En défense, clique la carte qui couvre ; si elle peut couvrir plusieurs cartes, clique ensuite la carte à couvrir. « J'ai fini d'attaquer » dit que tu ne rajoutes plus rien : le pli ne se termine jamais sans ta validation. Échap ou un nouveau clic sur la carte annule le choix.[/color]"""
 
 
 func _show_screen(name: String) -> void:
@@ -886,11 +894,15 @@ func _on_message(msg: Dictionary) -> void:
 				var opts := {"players": auto_players}
 				if auto_options != "":
 					for o in auto_options.split(","):
-						if o == "perevodnoy":
-							opts["mode"] = "perevodnoy"
+						if o == "podkidnoy":
+							opts["transfer"] = false
+						elif o == "all":
+							opts["throwIn"] = "all"
+						elif o == "deck36":
+							opts["deck"] = 36
 						elif o == "teams":
 							opts["teams"] = true
-						elif o in ["firstBoutFive", "trumpExchange", "showTransfer"]:
+						elif o in ["firstBoutFive", "trumpExchange", "showTransfer", "twoTrumps"]:
 							opts[o] = true
 				Net.send_msg({"t": "create", "name": player_name, "options": opts})
 		"state":
@@ -933,10 +945,6 @@ func _bb(s: String) -> String:
 func _on_state(msg: Dictionary) -> void:
 	room = msg.room
 	me = msg.me if msg.me is Dictionary else {}
-	if room.get("passIn") != null:
-		pass_deadline_ms = Time.get_ticks_msec() + int(room.passIn)
-	else:
-		pass_deadline_ms = -1
 	if str(room.status) == "lobby":
 		game = {}
 		last_version = 0
@@ -1041,7 +1049,7 @@ func _option_visible(key: String, o: Dictionary) -> bool:
 	var n := int(o.players)
 	match key:
 		"showTransfer":
-			return str(o.mode) == "perevodnoy"
+			return bool(o.get("transfer", false))
 		"throwIn":
 			return n >= 4
 		"teams":
@@ -1084,6 +1092,11 @@ func _render_options() -> void:
 			ob.item_selected.connect(func(idx): _send({"t": "options", "options": {key: vals[idx]}}))
 			row.add_child(ob)
 			lobby_options.add_child(row)
+		if f.has("help"):
+			var hl := _label(f.help, 12, MUTED)
+			hl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			hl.custom_minimum_size = Vector2(300, 0)
+			lobby_options.add_child(hl)
 
 
 # ============================================================================ partie : outils
@@ -1192,8 +1205,14 @@ func _new_card(c: String, w: float, interactive := false) -> CardView:
 func _render_game() -> void:
 	var g := game
 	game_code.text = str(room.code)
-	var mode := "Perevodnoy" if str(g.options.mode) == "perevodnoy" else "Podkidnoy"
-	game_info.text = "%s · %d cartes%s" % [mode, int(g.options.deck), " · équipes" if g.teams != null else ""]
+	var parts := ["%d cartes" % int(g.options.deck), "transfert" if g.options.get("transfer", false) else "sans transfert"]
+	if str(g.options.throwIn) == "neighbours" and int(g.players) >= 4:
+		parts.append("attaque par les voisins")
+	if g.options.get("twoTrumps", false):
+		parts.append("deux atouts")
+	if g.teams != null:
+		parts.append("équipes")
+	game_info.text = " · ".join(parts)
 	sound_btn.text = "Son : non" if muted else "Son : oui"
 	_render_felt()
 	_render_hand()
@@ -1261,27 +1280,24 @@ func _render_felt() -> void:
 	var x0 := (W - row_w) / 2
 	var cy := H * (0.6 if g.table.size() > 3 else 0.63)
 	var th := TW * RATIO
-	# Talon et atout
-	var deck_x := x0
-	var tl := _label("Atout %s %s" % [SUIT_SYMBOLS[str(g.trump.suit)], SUIT_NAMES[str(g.trump.suit)]], 14, Color("#ff9a9a") if str(g.trump.suit) in ["H", "D"] else TEXT)
-	tl.position = Vector2(deck_x, cy - th / 2 - 26)
-	center_layer.add_child(tl)
+	# L'atout a sa propre zone, en bas à gauche du tapis, à part du talon.
+	var zone_right := _render_trump_zone(g, H)
+	# Talon (dos seulement), jamais par-dessus la zone de l'atout
+	var deck_x := maxf(x0, zone_right + 18)
 	var talon := int(g.talonCount)
-	if g.trump.inTalon:
-		var tc := _new_card(str(g.trump.card), TW)
-		tc.rotation = deg_to_rad(90)
-		tc.position = Vector2(deck_x + TW * 0.62, cy - th / 2)
-		center_layer.add_child(tc)
-	elif talon == 0:
-		var ghost := _new_card(str(g.trump.card), TW)
-		ghost.modulate = Color(1, 1, 1, 0.25)
-		ghost.position = Vector2(deck_x, cy - th / 2)
-		center_layer.add_child(ghost)
-	var backs := clampi(talon - (1 if g.trump.inTalon else 0), 0, 5)
+	var backs := mini(talon, 6)
 	for k in backs:
 		var bc := _new_card("", TW)
 		bc.position = Vector2(deck_x - k * 1.5, cy - th / 2 - k * 1.5)
 		center_layer.add_child(bc)
+	if backs == 0:
+		var empty := Panel.new()
+		var es := _sb(Color(0, 0, 0, 0.12), 8, Color(1, 1, 1, 0.25), 2)
+		empty.add_theme_stylebox_override("panel", es)
+		empty.position = Vector2(deck_x, cy - th / 2)
+		empty.size = Vector2(TW, th)
+		empty.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		center_layer.add_child(empty)
 	var tcount := _label("Talon : %d" % talon if talon > 0 else "Talon vide", 13, MUTED)
 	tcount.position = Vector2(deck_x, cy + th / 2 + 4)
 	center_layer.add_child(tcount)
@@ -1360,6 +1376,46 @@ func _render_felt() -> void:
 		lim.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		center_layer.add_child(lim)
 	banner.position = Vector2((W - banner.size.x) / 2, H * 0.24)
+
+
+func _render_trump_zone(g: Dictionary, H: float) -> float:
+	var tr: Dictionary = g.trump
+	var suit := str(tr.suit)
+	var cw := TW * 0.75
+	var box := PanelContainer.new()
+	var bs := _sb(Color(0, 0, 0, 0.22), 12, Color(GOLD, 0.55), 1)
+	bs.set_content_margin_all(8)
+	box.add_theme_stylebox_override("panel", bs)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var v := VBoxContainer.new()
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 4)
+	box.add_child(v)
+	var head := _label("Atout %s %s" % [SUIT_SYMBOLS[suit], SUIT_NAMES[suit]], 15, Color("#ff9a9a") if suit in ["H", "D"] else TEXT)
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(head)
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(cw, cw * RATIO)
+	var card := _new_card(str(tr.card), cw)
+	if not tr.inTalon and not tr.get("hiddenPending", false):
+		card.modulate = Color(1, 1, 1, 0.45)
+	holder.add_child(card)
+	v.add_child(holder)
+	var note := ""
+	if tr.get("hiddenPending", false):
+		note = "2e atout caché\nau fond du talon" if tr.inTalon else "Le 2e atout est la\ndernière carte du talon"
+	elif tr.get("firstSuit") != null and str(tr.firstSuit) != suit:
+		note = "Ancien atout : %s" % SUIT_SYMBOLS[str(tr.firstSuit)]
+	else:
+		note = "Dernière carte\ndu talon" if tr.inTalon else "Déjà piochée"
+	var nl := _label(note, 11, MUTED)
+	nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(nl)
+	center_layer.add_child(box)
+	box.custom_minimum_size = Vector2(maxf(cw + 16, head.get_minimum_size().x + 20), 0)
+	box.reset_size()
+	box.position = Vector2(14, H - box.size.y - 14)
+	return 14 + box.size.x
 
 
 func _transfer_slot(act: Dictionary) -> Control:
@@ -1476,28 +1532,29 @@ func _render_buttons() -> void:
 			_style_button(b, RED, Color.WHITE)
 			action_box.add_child(b)
 		elif t == "pass":
-			pass_btn = _button("Passer", func(): _do_act(key))
+			pass_btn = _button(str(a.get("label", "J'ai fini")), func(): _do_act(key))
 			_style_button(pass_btn, GREEN, Color.WHITE)
-			pass_btn.tooltip_text = "Je ne rajoute plus rien"
+			pass_btn.tooltip_text = "Je ne rajoute plus rien : le pli peut se terminer"
 			action_box.add_child(pass_btn)
 		elif t == "show":
 			action_box.add_child(_button("Montrer %s → %s" % [_card_name(str(a.card)), _seat_name(int(a.to))], func(): _do_act(key)))
 		elif t == "swap_trump":
 			action_box.add_child(_button("Échanger %s contre l'atout" % _card_name(str(a.card)), func(): _do_act(key)))
-	_update_countdown()
-
-
-func _update_countdown() -> void:
-	if pass_btn == null or not is_instance_valid(pass_btn):
-		return
-	if pass_deadline_ms > 0:
-		pass_btn.text = "Passer (%d)" % maxi(0, ceili((pass_deadline_ms - Time.get_ticks_msec()) / 1000.0))
-	else:
-		pass_btn.text = "Passer"
+	if pass_btn == null:
+		pass_since_ms = -1
+	elif pass_since_ms < 0:
+		pass_since_ms = Time.get_ticks_msec()
 
 
 func _process(delta: float) -> void:
-	_update_countdown()
+	# Rappel discret si le pli attend ma validation depuis 20 s (jamais de validation à ma place).
+	if pass_since_ms > 0 and Time.get_ticks_msec() - pass_since_ms > 20000:
+		pass_since_ms = Time.get_ticks_msec() + 10000
+		_play("turn", 0.4)
+		if is_instance_valid(pass_btn):
+			var tw := pass_btn.create_tween().set_loops(3)
+			tw.tween_property(pass_btn, "modulate", Color(1.4, 1.4, 1.0), 0.35)
+			tw.tween_property(pass_btn, "modulate", Color.WHITE, 0.35)
 	if autotest:
 		_autotest_step(delta)
 
@@ -1544,7 +1601,12 @@ func _render_hint() -> void:
 					ranks.append(r)
 		var rs := ", ".join(ranks)
 		text = ("%s prend : tu peux lui donner des %s." % [_seat_name(int(g.defender)), rs]) if g.taking else "Tu peux rajouter : %s." % rs
-		urgent = has.call("pass")
+		if has.call("pass"):
+			text += " Sinon, valide la fin de ton attaque."
+			urgent = true
+	elif has.call("pass"):
+		text = ("%s prend. Tu n'as rien à lui donner : valide." % _seat_name(int(g.defender))) if g.taking else "Tout est couvert. Tu n'as rien à rajouter : valide la fin de ton attaque."
+		urgent = true
 	elif g.table.size() > 0 and not g.taking:
 		text = "%s défend…" % _seat_name(int(g.defender))
 	elif g.table.size() > 0:
@@ -1686,6 +1748,10 @@ func _animate_after(g: Dictionary) -> void:
 			_banner("%s transfère l'attaque à %s !" % [_seat_name(int(e.seat)), _seat_name(int(e.to))])
 		elif t == "taking":
 			_banner("%s prend !" % _seat_name(int(e.seat)))
+		elif t == "trump_change":
+			var ns := str(e.card).right(1)
+			_banner("%s pioche la carte cachée : nouvel atout %s %s !" % [_seat_name(int(e.seat)), SUIT_SYMBOLS[ns], SUIT_NAMES[ns]])
+			_play("shuffle", 0.5)
 		elif t == "swap_trump":
 			_banner("%s échange %s contre l'atout %s" % [_seat_name(int(e.seat)), _card_name(str(e.card)), _card_name(str(e.got))])
 		elif t == "out" and int(e.seat) != my:
@@ -1743,6 +1809,9 @@ func _autotest_step(delta: float) -> void:
 		if not shots_taken.has("5-fin") and over_overlay.visible:
 			_shot("5-fin")
 			get_tree().create_timer(0.5).timeout.connect(func(): _autotest_finish(0, "partie terminée"))
+		return
+	if not shots_taken.has("6-nouvel-atout") and g.trump.get("firstSuit") != null and str(g.trump.firstSuit) != str(g.trump.suit):
+		_shot("6-nouvel-atout")
 		return
 	if not shots_taken.has("2-debut") and int(g.version) >= 3:
 		_shot("2-debut")

@@ -28,7 +28,7 @@ const S = {
   me: null,
   lastVersion: 0,
   selected: null, // carte choisie en défense quand plusieurs coups sont possibles
-  passDeadline: null,
+  passSince: null, // depuis quand j'ai « J'ai fini » à cliquer (rappel au bout de 20 s)
   wasActing: false,
   overShown: false,
   pendingJoin: urlRoom || null,
@@ -113,8 +113,6 @@ function onState(msg) {
   S.room = msg.room;
   S.me = msg.me;
   if (msg.room.code) history.replaceState(null, '', `?room=${msg.room.code}`);
-  if (msg.room.passIn !== null && msg.room.passIn !== undefined) S.passDeadline = Date.now() + msg.room.passIn;
-  else S.passDeadline = null;
 
   if (msg.room.status === 'lobby') {
     S.game = null;
@@ -186,18 +184,41 @@ const OPTION_FIELDS = [
     values: [[24, '24 cartes (du 9)'], [36, '36 cartes (du 6)'], [52, '52 cartes (du 2)']],
     filter: (v, o) => v !== 24 || o.players <= 3,
   },
-  { key: 'mode', label: 'Jeu', type: 'select', values: [['podkidnoy', 'Podkidnoy (à rajouts)'], ['perevodnoy', 'Perevodnoy (à transfert)']] },
-  { key: 'showTransfer', label: "Transférer en montrant l'atout du même rang", type: 'check', show: (o) => o.mode === 'perevodnoy' },
   {
     key: 'throwIn',
-    label: 'Qui peut rajouter',
+    label: 'Qui attaque le défenseur',
     type: 'select',
-    values: [['all', 'Tout le monde'], ['neighbours', 'Voisins du défenseur']],
+    values: [['neighbours', 'Ses deux voisins'], ['all', 'Tous les autres joueurs']],
     show: (o) => o.players >= 4,
+    help: "Avec « ses deux voisins », seuls les joueurs assis juste à gauche et juste à droite du défenseur posent et rajoutent des cartes.",
   },
+  {
+    key: 'transfer',
+    label: 'Transfert',
+    type: 'check',
+    help: "Tant que rien n'est couvert, le défenseur qui a une carte du même rang que l'attaque peut la poser : l'attaque passe au joueur suivant (Durak « Perevodnoy »). Décoché : on ne peut que couvrir ou prendre (« Podkidnoy »).",
+  },
+  { key: 'showTransfer', label: "Transférer en montrant l'atout du même rang (sans le poser)", type: 'check', show: (o) => o.transfer },
   { key: 'firstBoutFive', label: '5 cartes au plus au premier pli', type: 'check' },
-  { key: 'trumpExchange', label: "Échange du 6 d'atout contre l'atout retourné", type: 'check' },
-  { key: 'teams', label: 'En équipes (places paires contre impaires)', type: 'check', show: (o) => o.players === 4 || o.players === 6 },
+  {
+    key: 'trumpExchange',
+    label: "Échange du plus petit atout contre l'atout retourné",
+    type: 'check',
+    help: "Le 2 d'atout avec 52 cartes, le 6 avec 36, le 9 avec 24.",
+  },
+  {
+    key: 'twoTrumps',
+    label: 'Deux atouts',
+    type: 'check',
+    help: "Une carte cachée est glissée sous l'atout retourné. Celui qui la pioche (la toute dernière du talon) la montre : sa couleur devient le nouvel atout.",
+  },
+  {
+    key: 'teams',
+    label: 'En équipes',
+    type: 'check',
+    show: (o) => o.players === 4 || o.players === 6,
+    help: "Partenaires assis en alternance (places 1-3 contre 2-4, ou 1-3-5 contre 2-4-6) : on n'attaque jamais son partenaire, et l'équipe qui garde des cartes à la fin perd. Sans équipes, chacun joue pour soi.",
+  },
   {
     key: 'nextStart',
     label: 'Parties suivantes : qui attaque',
@@ -241,6 +262,7 @@ function renderOptions() {
       label.append(sel);
     }
     form.append(label);
+    if (f.help) form.append(Object.assign(document.createElement('p'), { className: 'help', textContent: f.help }));
   }
   $('#opt-host-note').textContent = host ? '' : "(choisies par l'hôte)";
 }
@@ -404,8 +426,11 @@ function renderGame() {
   const g = S.game;
   const r = S.room;
   $('#game-code').textContent = r.code;
-  const modeName = g.options.mode === 'perevodnoy' ? 'Perevodnoy' : 'Podkidnoy';
-  $('#game-info').textContent = `${modeName} · ${g.options.deck} cartes${g.teams ? ' · équipes' : ''}`;
+  const parts = [`${g.options.deck} cartes`, g.options.transfer ? 'transfert' : 'sans transfert'];
+  if (g.options.throwIn === 'neighbours' && g.players >= 4) parts.push('attaque par les voisins');
+  if (g.options.twoTrumps) parts.push('deux atouts');
+  if (g.teams) parts.push('équipes');
+  $('#game-info').textContent = parts.join(' · ');
   $('#btn-sound').textContent = sound.isMuted() ? '🔇' : '🔊';
   renderOpponents();
   renderDeck();
@@ -480,25 +505,33 @@ function nameplate(s) {
 
 function renderDeck() {
   const g = S.game;
+  // L'atout a sa propre zone, à part du talon.
+  const zone = $('#trump-zone');
+  zone.innerHTML = '';
+  const sym = SUIT_SYMBOLS[g.trump.suit];
+  const head = document.createElement('div');
+  head.className = 'trump-head';
+  head.innerHTML = `Atout <b class="${isRed(g.trump.suit) ? 'red' : ''}">${sym}</b> ${SUIT_NAMES[g.trump.suit]}`;
+  zone.append(head);
+  const tc = cardEl(g.trump.card);
+  if (!g.trump.inTalon && !g.trump.hiddenPending) tc.classList.add('drawn');
+  zone.append(tc);
+  const note = document.createElement('div');
+  note.className = 'trump-note';
+  if (g.trump.hiddenPending) note.textContent = g.trump.inTalon ? '2e atout caché au fond du talon' : 'Le 2e atout est la dernière carte du talon';
+  else if (g.trump.firstSuit && g.trump.firstSuit !== g.trump.suit) note.textContent = `Ancien atout : ${SUIT_SYMBOLS[g.trump.firstSuit]}`;
+  else note.textContent = g.trump.inTalon ? 'Dernière carte du talon' : 'Déjà piochée';
+  zone.append(note);
+
   const talon = $('#talon');
   talon.innerHTML = '';
-  const badge = document.createElement('div');
-  badge.className = 'trump-badge';
-  const sym = SUIT_SYMBOLS[g.trump.suit];
-  badge.innerHTML = `Atout <b class="${isRed(g.trump.suit) ? 'red' : ''}">${sym}</b> ${SUIT_NAMES[g.trump.suit]}`;
-  talon.append(badge);
-  if (g.trump.inTalon) talon.append(cardEl(g.trump.card, 'trump'));
-  const backs = Math.min(Math.max(g.talonCount - (g.trump.inTalon ? 1 : 0), 0), 5);
+  const backs = Math.min(g.talonCount, 6);
   for (let k = 0; k < backs; k++) {
     const c = cardEl(null);
     c.style.transform = `translate(${-k * 1.5}px, ${-k * 1.5}px)`;
     talon.append(c);
   }
-  if (!g.trump.inTalon && g.talonCount === 0) {
-    const ghost = cardEl(g.trump.card);
-    ghost.style.opacity = '0.25';
-    talon.append(ghost);
-  }
+  if (!backs) talon.append(Object.assign(document.createElement('div'), { className: 'empty-pile', textContent: 'vide' }));
   $('#talon-count').textContent = g.talonCount ? `Talon : ${g.talonCount}` : 'Talon vide';
   const disc = $('#discard');
   disc.innerHTML = '';
@@ -637,26 +670,26 @@ function renderButtons() {
   for (const a of myActions()) {
     if (a.type === 'take') box.append(button('Je prends', () => doAct(a.key), 'take'));
     if (a.type === 'pass') {
-      const b = button('Passer', () => doAct(a.key), 'pass');
-      b.dataset.pass = '1';
-      b.title = 'Je ne rajoute plus rien';
+      const b = button(a.label, () => doAct(a.key), 'pass');
+      b.title = 'Je ne rajoute plus rien : le pli peut se terminer';
       box.append(b);
     }
     if (a.type === 'show') box.append(button(`Montrer ${cardName(a.card)} → ${seatName(a.to)}`, () => doAct(a.key)));
     if (a.type === 'swap_trump') box.append(button(`Échanger ${cardName(a.card)} contre l'atout`, () => doAct(a.key)));
   }
-  updateCountdown();
+  // Rappel discret si le pli attend ma validation depuis longtemps (jamais de validation à ma place).
+  const waiting = myActions().some((a) => a.type === 'pass');
+  if (!waiting) S.passSince = null;
+  else if (!S.passSince) S.passSince = Date.now();
 }
 
-function updateCountdown() {
-  const b = document.querySelector('[data-pass]');
-  if (!b) return;
-  if (S.passDeadline) {
-    const left = Math.max(0, Math.ceil((S.passDeadline - Date.now()) / 1000));
-    b.textContent = `Passer (${left})`;
-  } else b.textContent = 'Passer';
-}
-setInterval(updateCountdown, 250);
+setInterval(() => {
+  if (S.passSince && Date.now() - S.passSince > 20000) {
+    S.passSince = Date.now() + 10000; // prochain rappel 30 s plus tard
+    sound.play('turn', 0.4);
+    $('#action-buttons button.pass')?.classList.add('nudge');
+  }
+}, 1000);
 
 function renderHint() {
   const g = S.game;
@@ -684,7 +717,15 @@ function renderHint() {
     text = g.taking
       ? `${seatName(g.defender)} prend : tu peux lui donner des ${ranks.join(', ')}.`
       : `Tu peux rajouter : ${ranks.join(', ')}.`;
-    if (acts.some((a) => a.type === 'pass')) hint.classList.add('urgent');
+    if (acts.some((a) => a.type === 'pass')) {
+      text += ' Sinon, valide la fin de ton attaque.';
+      hint.classList.add('urgent');
+    }
+  } else if (acts.some((a) => a.type === 'pass')) {
+    text = g.taking
+      ? `${seatName(g.defender)} prend. Tu n'as rien à lui donner : valide.`
+      : 'Tout est couvert. Tu n’as rien à rajouter : valide la fin de ton attaque.';
+    hint.classList.add('urgent');
   } else if (g.table.length && !g.taking && g.table.some((p) => !p.d)) text = `${seatName(g.defender)} défend…`;
   else if (g.table.length) text = g.taking ? `${seatName(g.defender)} prend…` : 'On attend les derniers rajouts…';
   else text = `${seatName(g.attacker)} attaque ${seatName(g.defender)}…`;
@@ -828,6 +869,10 @@ function animateAfter(prev, g) {
     }
     if (e.type === 'transfer' || e.type === 'show') banner(`${seatName(e.seat)} transfère l'attaque à ${seatName(e.to)} !`);
     if (e.type === 'taking') banner(`${seatName(e.seat)} prend !`);
+    if (e.type === 'trump_change') {
+      banner(`${seatName(e.seat)} pioche la carte cachée : nouvel atout ${SUIT_SYMBOLS[suitOf(e.card)]} ${SUIT_NAMES[suitOf(e.card)]} !`);
+      sound.play('shuffle', 0.5);
+    }
     if (e.type === 'swap_trump') banner(`${seatName(e.seat)} échange ${cardName(e.card)} contre l'atout ${cardName(e.got)}`);
     if (e.type === 'out' && e.seat !== mySeat()) banner(`${seatName(e.seat)} n'a plus de cartes !`);
     if (e.type === 'draw' && e.seat === mySeat()) setTimeout(() => sound.play('draw', 0.5), 300);

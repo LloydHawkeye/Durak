@@ -34,10 +34,11 @@ Ouvre `godot/project.godot` dans **Godot 4.6** et lance le projet (F5). Le champ
 
 ## La partie
 
-- **Salon** : 2 à 6 places. Chacun clique « S'asseoir » ; l'hôte peut mettre des bots (facile, moyen, fort) et choisit les **règles de la table** : nombre de places, paquet (24, 36 ou 52 cartes), Podkidnoy (à rajouts) ou Perevodnoy (à transfert), qui peut rajouter, 5 cartes au premier pli, échange du 6 d'atout, équipes, qui attaque aux parties suivantes. Au lancement, les places vides sont prises par des bots.
+- **Salon** : 2 à 6 places. Chacun clique « S'asseoir » ; l'hôte peut mettre des bots (facile, moyen, fort) et choisit les **règles de la table**, chacune expliquée en une phrase. Par défaut : 52 cartes, le défenseur est attaqué par ses deux voisins, transfert permis. Options : paquet de 24 ou 36 cartes, attaque par tous, transfert en montrant l'atout, 5 cartes au premier pli, échange du plus petit atout, deux atouts, équipes, qui attaque aux parties suivantes. Au lancement, les places vides sont prises par des bots.
 - **Jouer** : clique une carte pour attaquer ou rajouter (les cartes jouables ont un contour doré, les autres sont estompées). En défense, clique la carte qui couvre ; si elle peut couvrir plusieurs cartes de la table, celles-ci s'illuminent : clique celle à couvrir. Recliquer la carte (ou Échap) annule. Survoler une carte montre ce qu'elle peut couvrir.
-- **Je prends** ramasse la table. **Passer** dit qu'on ne rajoute plus rien ; si on ne fait rien, on passe tout seul au bout de 12 secondes (compte à rebours sur le bouton). Un joueur qui n'a rien à rajouter passe automatiquement.
-- **Transfert** (Perevodnoy) : un emplacement « Transférer à … » apparaît sur la table quand la carte choisie le permet.
+- **Je prends** ramasse la table. **J'ai fini d'attaquer** dit qu'on ne rajoute plus rien : un pli ne se termine jamais sans la validation de chaque attaquant humain (petit rappel sonore au bout de 20 s, les bots valident seuls).
+- **Transfert** : une carte du même rang que l'attaque, tant que rien n'est couvert, renvoie l'attaque au joueur suivant. Si cette carte pourrait aussi couvrir, un emplacement « Transférer à … » apparaît sur la table à côté des cartes à couvrir.
+- **L'atout** a sa propre zone en bas à gauche du tapis, à part du talon (avec deux atouts, elle signale la carte cachée puis le changement).
 - Un **compteur de durak** par place est tenu d'une partie à l'autre. Le durak distribue la revanche.
 - **Déconnexion** : la place attend 30 secondes, puis un pilote automatique joue jusqu'au retour du joueur (il retrouve sa place en rouvrant le lien). En cours de partie, un spectateur peut prendre la place d'un bot.
 - Discussion dans le salon et pendant la partie.
@@ -72,7 +73,7 @@ Le jeu Godot se teste tout seul contre le serveur local (une fenêtre s'ouvre, j
 & "C:\chemin\Godot_v4.6-stable_win64_console.exe" --path godot -- --autotest --players=4 --shots=captures
 ```
 
-Options : `--players=2..6`, `--options=perevodnoy,teams,trumpExchange,firstBoutFive,showTransfer`, `--join=CODE` (rejoint une partie créée ailleurs, par exemple dans le navigateur, pour tester le jeu croisé web + Godot), `--server=…`.
+Options : `--players=2..6`, `--options=podkidnoy,all,deck36,twoTrumps,teams,trumpExchange,firstBoutFive,showTransfer` (écarts aux règles par défaut), `--join=CODE` (rejoint une partie créée ailleurs, par exemple dans le navigateur, pour tester le jeu croisé web + Godot), `--server=…`.
 
 ## Cartes et sons
 

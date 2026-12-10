@@ -175,7 +175,7 @@ input, select {
   left: 50%;
   top: 63%;
   transform: translate(-50%, -50%);
-  width: min(74%, 900px);
+  width: min(70%, 900px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -184,7 +184,6 @@ input, select {
 .deck-area, .discard-area { position: relative; width: calc(var(--tw) * 1.5); height: calc(var(--tw) * 1.454 + 20px); flex: none; }
 .talon, .discard { position: absolute; inset: 0; }
 .talon .card { position: absolute; width: var(--tw); left: calc(var(--tw) * 0.25); top: 0; }
-.talon .card.trump { transform: rotate(90deg) translate(18%, -2%); left: calc(var(--tw) * 0.68); }
 .discard .card { position: absolute; width: var(--tw); left: calc(var(--tw) * 0.25); top: 0; }
 .talon-count { position: absolute; bottom: -4px; left: 0; right: 0; text-align: center; color: #f3ead8; font-size: 0.8rem; opacity: 0.9; }
 .trump-badge { position: absolute; top: -26px; left: 0; right: 0; text-align: center; color: #f3ead8; font-size: 0.82rem; }
@@ -300,3 +299,29 @@ input, select {
 @media (max-height: 760px) and (min-width: 901px) {
   :root { --cw: 80px; --tw: 66px; }
 }
+
+/* Zone de l'atout, à part du talon */
+.trump-zone {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px 6px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(217, 178, 95, 0.55);
+  border-radius: 12px;
+  color: #f3ead8;
+  z-index: 2;
+}
+.trump-zone .trump-head { font-size: 0.9rem; font-weight: 600; letter-spacing: 0.03em; }
+.trump-zone .trump-head b { font-size: 1.35rem; vertical-align: -2px; }
+.trump-zone .trump-head .red { color: #ff8f8f; }
+.trump-zone .card { width: calc(var(--tw) * 0.75); }
+.trump-zone .card.drawn { opacity: 0.45; }
+.trump-zone .trump-note { font-size: 0.72rem; opacity: 0.8; max-width: calc(var(--tw) * 1.5); text-align: center; }
+.empty-pile { width: var(--tw); aspect-ratio: 240 / 349; border: 2px dashed rgba(243, 234, 216, 0.3); border-radius: 8px; color: rgba(243, 234, 216, 0.4); display: grid; place-items: center; font-size: 0.8rem; position: absolute; left: calc(var(--tw) * 0.25); }
+.options .help { margin: -0.3rem 0 0.2rem; }
+.buttons button.nudge { animation: glow 1.3s ease-in-out infinite; }

@@ -51,21 +51,23 @@ Autres variantes relevées mais non retenues (régionales ou rares) : pique bat 
 
 ## 2. Les règles de ce jeu
 
-**Règle par défaut : le Podkidnoy Durak (« à rajouts »), comme chez Pagat.** Les autres points sont des **options de la table**, choisies par l'hôte dans le salon.
+**Règle par défaut : celle que jouent les testeurs.** 52 cartes, le défenseur est attaqué par **ses deux voisins**, et le **transfert** est permis (une carte du même rang renvoie l'attaque au joueur suivant). Les autres points sont des **options de la table**, choisies par l'hôte dans le salon.
+
+> *Podkidnoy* et *Perevodnoy* ne sont que les noms russes de deux familles de règles : Podkidnoy = « à rajouts » (on couvre ou on prend), Perevodnoy = la même chose **plus le transfert**. Dans le jeu, c'est simplement la case « Transfert ».
 
 ### Mise en place
 
-- 2 à 6 joueurs, 36 cartes (options : 24 cartes à 2 joueurs, 52 cartes).
+- 2 à 6 joueurs, 52 cartes (options : 36 cartes, ou 24 cartes à 2 ou 3 joueurs).
 - Le donneur distribue 6 cartes à chacun. La carte suivante est retournée sous le talon : c'est l'atout. À 6 joueurs avec 36 cartes, tout est distribué : la dernière carte du donneur, montrée à tous, donne l'atout.
 
 ### Le pli
 
 1. L'**attaquant** pose une carte, n'importe laquelle.
-2. Le **défenseur** (son voisin de gauche) couvre chaque carte d'attaque par une carte plus forte de la même couleur ou par un atout.
-3. Tant que le pli n'est pas fini, **les autres joueurs** (attaquant compris, défenseur exclu) peuvent **rajouter** des cartes d'un rang déjà sur la table.
+2. Le **défenseur** (son voisin de gauche) couvre chaque carte d'attaque par une carte plus forte de la même couleur ou par un atout. Avec le transfert, il peut aussi renvoyer l'attaque (voir plus bas).
+3. Tant que le pli n'est pas fini, **les deux voisins du défenseur** (l'attaquant et le joueur à gauche du défenseur) peuvent **rajouter** des cartes d'un rang déjà sur la table. Option : tous les joueurs sauf le défenseur.
 4. Limite : **6 cartes d'attaque** par pli, et **jamais plus que le défenseur n'avait de cartes** au début du pli.
 5. Le pli se termine :
-   - **défense réussie** : toutes les cartes sont couvertes et plus personne ne rajoute (chacun a dit « Passer », ou ne peut plus rien poser). Les cartes vont à la défausse ; **le défenseur devient l'attaquant** ;
+   - **défense réussie** : toutes les cartes sont couvertes et chaque attaquant a dit « **J'ai fini d'attaquer** ». Les cartes vont à la défausse ; **le défenseur devient l'attaquant** ;
    - **défense ratée** : le défenseur dit « **Je prends** ». Les autres peuvent encore lui donner des cartes (même limite), puis il ramasse toute la table. **Il ne pourra pas attaquer** : c'est son voisin de gauche qui attaque.
 6. Chacun recomplète à 6 cartes : l'attaquant du pli d'abord, puis les suivants dans l'ordre de la table, le défenseur en dernier. L'atout retourné est la dernière carte du talon.
 
@@ -86,25 +88,32 @@ Autres variantes relevées mais non retenues (régionales ou rares) : pique bat 
 | Option | Valeurs (défaut en gras) |
 |---|---|
 | Nombre de places | 2 à 6 (**4**) |
-| Paquet | 24 cartes (à 2), **36 cartes**, 52 cartes |
-| Jeu | **Podkidnoy (à rajouts)**, Perevodnoy (à transfert) |
-| Transférer en montrant l'atout du même rang (Perevodnoy) | **non**, oui |
-| Qui rajoute | **tout le monde**, seulement les voisins du défenseur |
+| Paquet | 24 cartes (à 2 ou 3), 36 cartes, **52 cartes** |
+| Qui attaque le défenseur | **ses deux voisins**, tous les autres joueurs |
+| Transfert (une carte du même rang renvoie l'attaque) | **oui**, non |
+| Transférer en montrant l'atout du même rang | **non**, oui |
 | 5 cartes au plus au premier pli | **non**, oui |
-| Échange du 6 d'atout (2 avec 52 cartes, 9 avec 24) | **non**, oui |
+| Échange du plus petit atout (2 avec 52 cartes, 6 avec 36, 9 avec 24) | **non**, oui |
+| Deux atouts (Durak *Severny*) | **non**, oui |
 | En équipes (à 4 : 2 contre 2 ; à 6 : 3 contre 3) | **non**, oui |
 | Qui commence les parties suivantes | **voisin de gauche du durak**, on attaque le durak, plus petit atout |
 
-### Le transfert (Perevodnoy)
+**Les équipes** : sans cette option, chacun joue pour soi. Avec, les partenaires sont assis en alternance (places 1 et 3 contre 2 et 4 ; à 6 : 1-3-5 contre 2-4-6). Comme on est attaqué par ses voisins, ce sont toujours des adversaires qui attaquent ; on ne rajoute jamais sur son partenaire. Dès que tous les joueurs d'une équipe se sont débarrassés de leurs cartes, l'autre équipe perd.
+
+### Le transfert (par défaut)
 
 Tant qu'**aucune carte n'est couverte** et que toutes les cartes de la table ont **le même rang**, le défenseur peut poser une carte de ce rang : l'attaque passe au joueur suivant, qui doit défendre contre **toutes** les cartes. Il peut à son tour transférer. Interdit si le nouveau défenseur a moins de cartes en main qu'il n'y en aurait sur la table, ou si la table dépasserait 6 cartes. Avec l'option « montrer l'atout », le défenseur qui a l'atout de ce rang peut le montrer au lieu de le poser (une fois par carte et par pli).
 
-### L'échange du 6 d'atout
+### Deux atouts (option)
 
-Avec cette option, le joueur qui a le 6 d'atout (le 2 avec 52 cartes, le 9 avec 24) peut l'échanger contre l'atout retourné sous le talon, tant que celui-ci n'a pas été pioché. Une carte ramassée lors d'une défense ratée ne peut pas être échangée.
+C'est une variante russe (*Durak Severny*, décrite par Pagat ; Wikipédia parle d'« atout changeant ») : après la donne, une carte est posée **face cachée**, l'atout retourné par-dessus, puis le talon. L'atout retourné est donc l'avant-dernière carte piochée. Celui qui pioche la **toute dernière carte**, la cachée, la montre : **sa couleur devient l'atout** jusqu'à la fin de la partie (l'ancien atout redevient une couleur ordinaire). Elle peut tomber dans la même couleur.
+
+### L'échange du plus petit atout
+
+Avec cette option, le joueur qui a le plus petit atout (le 2 avec 52 cartes, le 6 avec 36, le 9 avec 24) peut l'échanger contre l'atout retourné sous le talon, tant que celui-ci n'a pas été pioché. Une carte ramassée lors d'une défense ratée ne peut pas être échangée.
 
 ### Précisions de ce jeu en ligne
 
-- Tous les rajouts se font en temps réel : n'importe quel attaquant peut poser dès qu'une carte est sur la table.
-- Quand tout est couvert (ou que le défenseur prend), chaque attaquant qui pourrait encore rajouter doit cliquer « **Passer** ». S'il ne fait rien, il passe automatiquement au bout de quelques secondes (compte à rebours affiché). Un joueur qui n'a aucune carte posable passe tout seul.
+- Les rajouts se font en temps réel : un attaquant peut poser dès qu'une carte est sur la table.
+- Quand tout est couvert (ou que le défenseur prend), **chaque attaquant humain valide** la fin de son attaque (« J'ai fini d'attaquer », ou « J'ai fini de donner » quand le défenseur prend), même s'il n'a plus rien à poser : le jeu ne termine jamais un pli à sa place. Au bout de 20 secondes, un petit rappel sonne. Les bots valident tout seuls.
 - Un compteur de « durak » par place est tenu d'une partie à l'autre dans le salon.
