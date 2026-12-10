@@ -90,6 +90,13 @@ Jeu en ligne, avec deux jeux sur le même PC (il faut les identifiants Epic) : l
 & "C:\chemin\Godot_v4.6-stable_win64_console.exe" --path godot -- --autotest --join=CODE --eos-cache=invite --name=Invite
 ```
 
+Autres tests en ligne (repris des soucis rencontrés avec le Tock) :
+
+- `--leave-lobby` (avec `--online`) : l'hôte quitte son salon annoncé ; 3 s plus tard, il doit être à l'accueil, sans hébergement ni annonce chez Epic (pas de salon fantôme dans la liste).
+- `--soak=SECONDES` : endurance, revanches enchaînées, avec toutes les 30 s la mémoire, les objets et l'état de la connexion. Avec `--force-renew`, on coupe aussi la connexion à Epic toutes les 30 s : elle doit se renouveler sans gêner la partie. `--speed=2` accélère le jeu (pas les délais d'Epic). Pour vérifier le vrai renouvellement d'Epic (au bout d'une heure), lancer l'hôte et l'invité avec `--soak=4200`.
+
+Deux jeux ouverts en même temps sur un PC prennent chacun leur identifiant de joueur (le premier garde celui de `durak.cfg`) ; une fenêtre dont la place est reprise ailleurs revient à l'accueil au lieu de se reconnecter.
+
 ## Cartes et sons
 
 Cartes « Vector Playing Cards » (domaine public), sons Kenney (CC0) : voir [CREDITS.md](CREDITS.md). Pour régénérer les PNG des cartes : `pip install resvg-py`, puis `python tools/render_cards.py <dossier des SVG> godot/assets/cards 240`.

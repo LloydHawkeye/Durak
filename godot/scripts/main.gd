@@ -11,6 +11,8 @@
 ##     --online [--guests=1] [--private]   la partie est annoncée chez Epic (et attend N invités avant de lancer)
 ##     --join=CODE                         rejoint une partie en ligne par son code
 ##     --home                              capture de l'accueil seulement
+##     --leave-lobby                       l'hôte quitte son salon annoncé : plus d'hébergement ni d'annonce ?
+##     --soak=SECONDES [--force-renew] [--speed=2]   endurance : revanches, mémoire, renouvellement de la connexion
 ##   --bot-delay=1000              pause des bots, en millisecondes (tests)
 extends Control
 
@@ -68,6 +70,12 @@ const OPTION_FIELDS := [
 var client_id := ""
 var player_name := ""
 var fresh_id := false
+## Identifiant de joueur gardé dans durak.cfg (pour reprendre sa place après avoir relancé le jeu). Chaque jeu ouvert en
+## même temps sur ce PC prend le sien (voir _other_instance_running) : avec le même, deux fenêtres dans une même partie
+## se chasseraient l'une l'autre sans fin (« Cette session a été ouverte ailleurs »).
+var persist_client_id := ""
+var instance_file := "" # user://instance-<pid>.txt, réécrit toutes les 2 s tant que ce jeu est ouvert
+var instance_touch_at := 0
 var room: Dictionary = {}
 var game: Dictionary = {}
 var me: Dictionary = {}
@@ -114,6 +122,10 @@ var auto_guests := 0 # --guests=N : attendre N joueurs venus par Epic avant de l
 var auto_private := false # --private : partie privée (trouvée par son code seulement)
 var auto_code_printed := false
 var auto_home := false # --home : capture de l'accueil, puis on quitte
+var auto_soak := 0.0 # --soak=SECONDES : revanches enchaînées, mémoire et connexion toutes les 30 s (endurance)
+var auto_games := 0
+var auto_restart := false
+var auto_leave_lobby := false # --leave-lobby : l'hôte quitte son salon annoncé ; on vérifie qu'il n'en reste rien
 var auto_take := false # --take : le testeur prend tout (pour voir une très grosse main)
 
 # --- noeuds
@@ -176,6 +188,12 @@ func _ready() -> void:
 	_parse_args()
 	if not autotest:
 		Journal.start("fr")
+	if not autotest and not fresh_id:
+		_touch_instance_file()
+		if _other_instance_running():
+			client_id = "" # un autre jeu est déjà ouvert sur ce PC : il garde l'identifiant de durak.cfg
+			print("Un autre jeu Durak est déjà ouvert sur ce PC : celui-ci prend son propre identifiant de joueur.")
+			Journal.add("autre jeu ouvert sur ce PC : identifiant de joueur à part")
 	theme = _make_theme()
 	_load_sounds()
 	_apply_audio()
@@ -202,7 +220,11 @@ func _ready() -> void:
 			_join_online.call_deferred(auto_join, "")
 		else:
 			_on_create.call_deferred()
-		get_tree().create_timer(300.0).timeout.connect(func(): _autotest_finish(1, "délai dépassé"))
+		if auto_soak > 0:
+			get_tree().create_timer(auto_soak, true, false, true).timeout.connect(func(): _autotest_finish(0, "endurance : %d partie(s) finie(s)" % auto_games))
+			_soak_stats()
+		else:
+			get_tree().create_timer(300.0).timeout.connect(func(): _autotest_finish(1, "délai dépassé"))
 		if shots_dir != "":
 			DirAccess.make_dir_recursive_absolute(shots_dir)
 
@@ -236,6 +258,12 @@ func _parse_args() -> void:
 			auto_private = true
 		elif a == "--home":
 			auto_home = true
+		elif a.begins_with("--soak="):
+			auto_soak = float(a.substr(7))
+		elif a.begins_with("--speed="):
+			Engine.time_scale = float(a.substr(8))
+		elif a == "--leave-lobby":
+			auto_leave_lobby = true
 		elif a == "--sort=rank":
 			hand_sort = "rank"
 		elif a == "--take":
@@ -255,13 +283,48 @@ func _load_config() -> void:
 		fullscreen = bool(cfg.get_value("video", "fullscreen", false))
 		card_size = clampi(int(cfg.get_value("video", "card_size", 1)), 0, CARD_SIZES.size() - 1)
 		hand_sort = str(cfg.get_value("game", "hand_sort", "suit"))
+	persist_client_id = client_id
+
+
+## Fichier « ce jeu est ouvert » (user://instance-<pid>.txt) : l'heure, réécrite toutes les 2 s.
+func _touch_instance_file() -> void:
+	instance_touch_at = Time.get_ticks_msec() + 2000
+	if instance_file == "":
+		instance_file = "user://instance-%d.txt" % OS.get_process_id()
+	var f := FileAccess.open(instance_file, FileAccess.WRITE)
+	if f != null:
+		f.store_string(str(Time.get_unix_time_from_system()))
+
+
+## Un autre jeu est-il déjà ouvert sur ce PC (même dossier de réglages) ? Son fichier a été réécrit il y a moins de 6 s.
+## Les fichiers laissés par un jeu fermé brutalement sont supprimés au bout d'une minute.
+func _other_instance_running() -> bool:
+	var dir := DirAccess.open("user://")
+	if dir == null:
+		return false
+	var now := Time.get_unix_time_from_system()
+	var other := false
+	for f in dir.get_files():
+		if not f.begins_with("instance-") or not f.ends_with(".txt") or "user://" + f == instance_file:
+			continue
+		var age := now - float(FileAccess.get_file_as_string("user://" + f).strip_edges())
+		if age < 6.0:
+			other = true
+		elif age > 60.0:
+			dir.remove(f)
+	return other
+
+
+func _exit_tree() -> void:
+	if instance_file != "" and FileAccess.file_exists(instance_file):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(instance_file))
 
 
 func _save_config() -> void:
 	if autotest or fresh_id:
 		return
 	var cfg := ConfigFile.new()
-	cfg.set_value("player", "client_id", client_id)
+	cfg.set_value("player", "client_id", persist_client_id)
 	cfg.set_value("player", "name", player_name)
 	cfg.set_value("net", "public", online_public)
 	cfg.set_value("audio", "muted", muted)
@@ -1288,7 +1351,7 @@ func _quit() -> void:
 
 func _send(msg: Dictionary) -> void:
 	if not Net.send_msg(msg):
-		_toast("Pas connecté au serveur.")
+		_toast("Pas connecté à la partie : reconnexion en cours…")
 
 
 ## Ligne d'état de l'accueil : connexion à Epic, ou ce qui se passe (recherche d'une partie…).
@@ -1498,7 +1561,10 @@ func _join_online(code: String, owner: String) -> void:
 func _on_message(msg: Dictionary) -> void:
 	match str(msg.get("t", "")):
 		"welcome":
+			var was := client_id
 			client_id = str(msg.clientId)
+			if persist_client_id == was:
+				persist_client_id = client_id # identifiant donné par l'hôte (premier lancement)
 			if player_name == "" and str(msg.name) != "Joueur":
 				player_name = str(msg.name)
 				home_name.text = player_name
@@ -1520,8 +1586,12 @@ func _on_message(msg: Dictionary) -> void:
 			_toast(str(msg.message))
 			if str(msg.message) == "Cette session a été ouverte ailleurs.":
 				# Une autre fenêtre a repris cette place : on ne se reconnecte pas (les deux se chasseraient sans fin).
-				Net.disconnect_from_server()
-				_reset_to_home()
+				Journal.add("session reprise ailleurs : retour à l'accueil")
+				if hosting:
+					_stop_hosting("L'hôte a quitté la partie.")
+				else:
+					Net.disconnect_from_server()
+					_reset_to_home()
 		"closed":
 			# L'hôte a arrêté la partie ou fermé son jeu : retour à l'accueil, sans se reconnecter.
 			if hosting:
@@ -2251,6 +2321,8 @@ func _process(delta: float) -> void:
 			tw.tween_property(pass_btn, "modulate", Color(1.4, 1.4, 1.0), 0.35)
 			tw.tween_property(pass_btn, "modulate", Color.WHITE, 0.35)
 	var now := Time.get_ticks_msec()
+	if instance_file != "" and now >= instance_touch_at:
+		_touch_instance_file()
 	if screen == "home" and games_refresh_at > 0 and now >= games_refresh_at and Online.is_ready() and not autotest:
 		_refresh_games()
 	if join_deadline > 0 and now > join_deadline and room.is_empty():
@@ -2571,6 +2643,11 @@ func _autotest_lobby() -> void:
 			auto_code_printed = true
 			print("[autotest] partie en ligne : %s (%s)" % [str(room.code), "privée" if auto_private else "publique"])
 			_shot("0-salon-en-ligne")
+			if auto_leave_lobby:
+				auto_started = true
+				_leave_game()
+				get_tree().create_timer(3.0).timeout.connect(_check_left_lobby)
+				return
 	var humans := 0
 	for st in room.get("seats", []):
 		if str(st.kind) == "human" and st.get("connected", false):
@@ -2592,10 +2669,21 @@ func _autotest_step(delta: float) -> void:
 	auto_timer = 0.0
 	var g := game
 	if str(g.phase) == "over":
+		if auto_soak > 0:
+			# Endurance : l'hôte relance une revanche, l'invité attend la suivante.
+			if not auto_restart and str(room.get("status", "")) == "finished":
+				auto_restart = true
+				auto_games += 1
+				if room.get("youAreHost", false):
+					get_tree().create_timer(1.5).timeout.connect(func():
+						auto_restart = false
+						_send({"t": "start"}))
+			return
 		if not shots_taken.has("5-fin") and over_overlay.visible:
 			_shot("5-fin")
 			get_tree().create_timer(0.5).timeout.connect(func(): _autotest_finish(0, "partie terminée"))
 		return
+	auto_restart = false
 	if not shots_taken.has("6-nouvel-atout") and g.trump.get("firstSuit") != null and str(g.trump.firstSuit) != str(g.trump.suit):
 		_shot("6-nouvel-atout")
 		return
@@ -2684,6 +2772,28 @@ func _shot(name: String) -> void:
 	print("capture : ", name)
 
 
+## Test --soak : mémoire, objets et connexion, toutes les 30 s (temps réel). Avec --force-renew, on fait comme si
+## Epic avait coupé la connexion : elle doit se renouveler sans gêner la partie.
+func _soak_stats() -> void:
+	var t0 := Time.get_ticks_msec()
+	while true:
+		await get_tree().create_timer(30.0, true, false, true).timeout
+		if "--force-renew" in OS.get_cmdline_user_args():
+			Online._on_logged_out()
+		print("[endurance] %d s, %d partie(s), mémoire %.1f Mo, objets %d, nœuds %d, orphelins %d, pairs fermés %d, Epic %s, partie %s" % [
+			(Time.get_ticks_msec() - t0) / 1000, auto_games, Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0,
+			Performance.get_monitor(Performance.OBJECT_COUNT), Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
+			Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT), Online._retired.size(), Online.state,
+			"connectée" if Net.is_open() else "COUPÉE"])
+
+
+## Test --leave-lobby : 3 s après « Quitter », on doit être à l'accueil, sans hébergement ni annonce chez Epic.
+func _check_left_lobby() -> void:
+	var ok: bool = screen == "home" and room.is_empty() and not Host.is_running() and Online.ad_lobby == null and not Online.is_hosting()
+	print("[autotest] après « Quitter » : écran %s, hébergement %s, annonce %s" % [screen, "actif" if Host.is_running() else "arrêté", "encore là" if Online.ad_lobby != null else "retirée"])
+	_autotest_finish(0 if ok else 1, "retour à l'accueil, annonce retirée" if ok else "salon fantôme")
+
+
 func _autotest_finish(code: int, why: String) -> void:
 	print("autotest : ", why)
-	get_tree().quit(code)
+	Online.quit_game(code) # comme une vraie fermeture : invités prévenus, annonce retirée
