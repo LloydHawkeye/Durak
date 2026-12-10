@@ -1,12 +1,12 @@
 ﻿# Installe l'extension EOSG (Epic Online Services pour Godot, de 3ddelano, licence MIT) dans godot/addons/.
 # Elle n'est pas versionnée (gros fichiers, dont le SDK d'Epic) : à lancer une fois après avoir cloné le dépôt.
 #   powershell -ExecutionPolicy Bypass -File tools\installer-eos.ps1
-# Version figée (2.3.1, Windows) ; l'archive est vérifiée par son empreinte SHA-256, celle que GitHub publie
+# Version figée (3.0.0, Windows) ; l'archive est vérifiée par son empreinte SHA-256, celle que GitHub publie
 # pour cette version. Elle est gardée à la racine du dépôt (ignorée par git) : pas de nouveau téléchargement.
 $ErrorActionPreference = 'Stop'
-$Version = '2.3.1'
-$Asset = 'epic-online-services-godot-windows-56238973e2cd7ac9ac99ca14f88934465f0a8997.zip'
-$Sha256 = '929D1FCB24C9F10834408F5C9FB80D76A6C942B2DEADFF553FF3F0FF57A30EE1'
+$Version = '3.0.0'
+$Asset = 'epic-online-services-godot-windows-0b7a2819676b1a3db5fe3e3be19a30dafaf7379d.zip'
+$Sha256 = 'FDD83A606E8F85BE9D6E0C6C5743B47CA8ACD4E407BFC5C0B84234962CBA15BC'
 $Root = Split-Path -Parent $PSScriptRoot
 $Zip = Join-Path $Root "epic-online-services-godot-windows-$Version.zip"
 $Url = "https://github.com/3ddelano/epic-online-services-godot/releases/download/$Version/$Asset"
@@ -32,6 +32,9 @@ try {
   Copy-Item $src.FullName $dest -Recurse
   # Fichiers de débogage (11 Mo) : inutiles pour jouer ou exporter.
   Get-ChildItem $dest -Recurse -Filter *.pdb | Remove-Item -Force
+  # Enveloppes C# : inutiles, le jeu est en GDScript (et Godot sans C# ne les lit pas).
+  $cs = Join-Path $dest 'csharp'
+  if (Test-Path $cs) { Remove-Item $cs -Recurse -Force }
 } finally {
   if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
 }

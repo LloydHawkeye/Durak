@@ -81,6 +81,9 @@ var _platform_ok := false
 ## ses derniers rappels (fermeture des connexions), qui arrivent après. Libéré plus tôt, le jeu planterait.
 var _retired: Array = []
 var _cache_dir := "user://eosg-cache"
+## Identifiant d'appareil à part : un autre Durak est déjà ouvert sur ce PC (ou test à deux jeux). Epic donne le même
+## identifiant à tous les jeux d'un PC ; avec le même, un joueur ne pourrait ni trouver ni rejoindre la partie de l'autre.
+var own_device := false
 var _quitting := false
 
 
@@ -121,6 +124,7 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--eos-cache="):
 			_cache_dir = "user://eosg-cache-" + a.substr(12).validate_filename()
+			own_device = true
 	if not ClassDB.class_exists("EOSGMultiplayerPeer") or get_node_or_null("/root/HPlatform") == null \
 			or get_node_or_null("/root/HAuth") == null or get_node_or_null("/root/HLobbies") == null:
 		error = "Cette version du jeu n'a pas le jeu en ligne (extension Epic Online Services absente)."
@@ -173,7 +177,8 @@ func _start_async() -> void:
 			# La plateforme ne se recrée pas : il faudrait relancer le jeu.
 			_fail(backend.error)
 			return
-	var puid: String = await backend.login_async(LOGIN_NAME)
+	var puid: String = await backend.login_async(LOGIN_NAME, own_device)
+	own_device = false # une seule fois : les renouvellements gardent ce nouvel identifiant
 	if puid == "":
 		_fail("Connexion à Epic Online Services impossible : vérifie ta connexion Internet.")
 		return

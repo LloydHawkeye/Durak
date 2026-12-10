@@ -22,6 +22,8 @@ Le **Durak** (« дурак », *le fou*) est le jeu de cartes le plus joué en 
 
 Le jeu en ligne passe par **Epic Online Services** (EOS), gratuit : connexion anonyme (un identifiant d'appareil, sans compte ni mot de passe), liste des parties (un salon EOS par partie, qui sert d'annonce), et messages entre les joueurs en **P2P**, toujours par les relais d'Epic : aucun joueur ne voit l'adresse IP des autres. Rien à installer ni à ouvrir dans le pare-feu. Une partie qui vient d'être créée met quelques secondes à apparaître chez Epic : la recherche par code réessaie pendant ce temps.
 
+Chaque PC a son identifiant chez Epic, gardé d'un lancement à l'autre. Deux jeux ouverts sur le même PC peuvent jouer ensemble (le second prend un identifiant à part), mais une heure au plus : au renouvellement de la connexion, Epic redonne aux deux le même identifiant. Pour jouer entre amis, chacun sur son PC.
+
 Sans connexion à Epic (identifiants absents, pas d'Internet), on peut quand même créer une partie et jouer contre des bots ; l'accueil et le salon disent que personne ne peut rejoindre.
 
 **Menu** : touche **Échap** ou bouton « Menu » en partie et au salon : continuer, options, règles, crédits, quitter la partie, quitter le jeu. La partie continue pendant que le menu est ouvert. **Crédits** : auteur, cartes, sons, Godot, Epic Online Services et l'extension EOSG.
@@ -34,7 +36,7 @@ Sans connexion à Epic (identifiants absents, pas d'Internet), on peut quand mê
 
 Le jeu en ligne a besoin de deux choses qui ne sont pas dans git :
 
-1. **L'extension EOSG** (Epic Online Services pour Godot, de 3ddelano, licence MIT), avec le SDK d'Epic : `powershell -ExecutionPolicy Bypass -File tools\installer-eos.ps1`. Le script télécharge la version 2.3.1, vérifie son empreinte SHA-256 et l'installe dans `godot/addons/epic-online-services-godot/`.
+1. **L'extension EOSG** (Epic Online Services pour Godot, de 3ddelano, licence MIT), avec le SDK d'Epic : `powershell -ExecutionPolicy Bypass -File tools\installer-eos.ps1`. Le script télécharge la version 3.0.0, vérifie son empreinte SHA-256 et l'installe dans `godot/addons/epic-online-services-godot/`.
 2. **Les identifiants du jeu** chez Epic : copier `godot/scripts/online/eos_credentials.example.gd` en `eos_credentials.gd` et le remplir depuis le portail développeur d'Epic (produit « Durak » : Product ID, Sandbox ID, Deployment ID ; un client qui permet la connexion anonyme, les salons et le P2P ; une clé de chiffrement de 64 caractères hexadécimaux, tirée au hasard). **Ce fichier ne doit jamais être publié** (il est ignoré par git). Pas besoin d'activer *Epic Account Services*.
 
 Sans eux, le jeu marche toujours, contre des bots seulement.
@@ -105,7 +107,7 @@ Le jeu qui héberge calcule les coups légaux et arbitre tout. Les autres jeux n
   & "C:\chemin\Godot_v4.6-stable_win64_console.exe" --path godot -- --autotest --players=4 --bot-delay=300 --shots=captures
   ```
 
-  Options : `--players=2..6`, `--options=podkidnoy,all,deck36,oneTrump,firstBoutFive` (écarts aux règles par défaut), `--take` (le testeur prend tout, pour voir une très grosse main), `--cards=0..3` (taille des cartes), `--sort=rank` (main triée par force), `--home` (capture de l'accueil seulement), `--fresh-id` (nouvel identifiant de joueur ; plusieurs fenêtres du jeu ouvertes sur le même PC en prennent déjà chacune un), `--eos-cache=nom` (cache EOS à part, pour deux jeux en ligne sur le même PC).
+  Options : `--players=2..6`, `--options=podkidnoy,all,deck36,oneTrump,firstBoutFive` (écarts aux règles par défaut), `--take` (le testeur prend tout, pour voir une très grosse main), `--cards=0..3` (taille des cartes), `--sort=rank` (main triée par force), `--home` (capture de l'accueil seulement), `--fresh-id` (nouvel identifiant de joueur ; plusieurs fenêtres du jeu ouvertes sur le même PC en prennent déjà chacune un), `--eos-cache=nom` (cache EOS et identifiant Epic à part, pour deux jeux en ligne sur le même PC).
 
 - **Jeu en ligne** (il faut Internet, l'extension EOSG et les identifiants) : deux jeux sur le même PC. Le premier crée et annonce la partie, attend un invité et écrit le code (`[autotest] partie en ligne : CODE`), à donner au second :
 
@@ -117,4 +119,4 @@ Le jeu qui héberge calcule les coups légaux et arbitre tout. Les autres jeux n
   & "C:\chemin\Godot_v4.6-stable_win64_console.exe" --path godot -- --autotest --join=CODE --eos-cache=invite --name=Invite
   ```
 
-  Options : `--private` (partie privée), `--leave-lobby` (l'hôte quitte son salon annoncé : il doit revenir à l'accueil sans laisser d'annonce chez Epic), `--soak=SECONDES` (endurance : revanches enchaînées, mémoire et connexion toutes les 30 s), `--force-renew` (coupe la connexion à Epic toutes les 30 s : elle doit se renouveler sans gêner la partie), `--force-cut` (avec `--force-renew`, chez l'invité : 12 s de silence juste après chaque renouvellement, il doit se reconnecter), `--speed=2` (accélère le jeu, pas les délais d'Epic). Pour le vrai renouvellement d'Epic au bout d'une heure : hôte et invité avec `--soak=4200`.
+  Options : `--private` (partie privée), `--leave-lobby` (l'hôte quitte son salon annoncé : il doit revenir à l'accueil sans laisser d'annonce chez Epic), `--soak=SECONDES` (endurance : revanches enchaînées, mémoire et connexion toutes les 30 s), `--force-renew` (coupe la connexion à Epic toutes les 30 s : elle doit se renouveler sans gêner la partie), `--force-cut` (avec `--force-renew`, chez l'invité : 12 s de silence juste après chaque renouvellement, il doit se reconnecter), `--speed=2` (accélère le jeu, pas les délais d'Epic). Pour le vrai renouvellement d'Epic au bout d'une heure : hôte et invité avec `--soak=4200`, **sur deux PC différents**. Epic ne garde qu'un identifiant d'appareil par session Windows : deux jeux sur le même PC finissent par avoir le même identifiant chez Epic au premier renouvellement (au bout d'une heure), et ne peuvent plus jouer ensemble.

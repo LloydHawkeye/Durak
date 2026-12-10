@@ -42,7 +42,9 @@ func setup_async(product_version: String, cache_dir: String) -> bool:
 	HPlatform.set_eos_log_level(EOS.Logging.LogCategory.AllCategories, EOS.Logging.LogLevel.Warning)
 	# Tout passe par les relais d'Epic : aucun joueur ne voit l'adresse IP des autres (parties publiques, avec
 	# des inconnus). Un peu plus de latence, sans importance pour un jeu de cartes.
-	var relay := EOS.P2P.P2PInterface.set_relay_control(EOS.P2P.RelayControl.ForceRelays)
+	var relay_opts := EOS.P2P.SetRelayControlOptions.new()
+	relay_opts.relay_control = EOS.P2P.RelayControl.ForceRelays
+	var relay := EOS.P2P.P2PInterface.set_relay_control(relay_opts)
 	if not EOS.is_success(relay):
 		printerr("[en ligne] relais d'Epic imposés : ", EOS.result_str(relay))
 	error = ""
@@ -51,7 +53,11 @@ func setup_async(product_version: String, cache_dir: String) -> bool:
 
 ## Connexion anonyme : un identifiant d'appareil créé pour l'occasion, sans compte ni mot de passe. Renvoie
 ## l'identifiant du joueur chez Epic (Product User ID), "" en cas d'échec.
-func login_async(display_name: String) -> String:
+## `own_device` : nouvel identifiant d'appareil (l'ancien est effacé), donc nouvel identifiant chez Epic. L'autre jeu
+## ouvert sur ce PC le remarque à son renouvellement et s'y adapte (online.gd, _check_identity).
+func login_async(display_name: String, own_device := false) -> String:
+	if own_device:
+		await HAuth.delete_device_id_async()
 	var ok: bool = await HAuth.login_anonymous_async(display_name)
 	if not ok or HAuth.product_user_id == "":
 		error = "Connexion à Epic Online Services impossible."

@@ -198,6 +198,7 @@ func _ready() -> void:
 		_touch_instance_file()
 		if _other_instance_running():
 			client_id = "" # un autre jeu est déjà ouvert sur ce PC : il garde l'identifiant de durak.cfg
+			Online.own_device = true # et son propre identifiant chez Epic
 			print("Un autre jeu Durak est déjà ouvert sur ce PC : celui-ci prend son propre identifiant de joueur.")
 			Journal.add("autre jeu ouvert sur ce PC : identifiant de joueur à part")
 	theme = _make_theme()
@@ -325,6 +326,9 @@ func _other_instance_running() -> bool:
 
 
 func _exit_tree() -> void:
+	if wd_thread != null and wd_thread.is_started():
+		wd_stop = true
+		wd_thread.wait_to_finish()
 	if instance_file != "" and FileAccess.file_exists(instance_file):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(instance_file))
 
