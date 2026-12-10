@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Durak entre amis</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- Accueil -->
+  <section id="home" class="screen">
+    <div class="panel home-panel">
+      <h1>Durak <span class="sub">le jeu du fou</span></h1>
+      <p class="lead">Le dernier à garder des cartes est le <b>durak</b>. Joue avec tes amis en partageant un code.</p>
+      <label class="field">Ton nom
+        <input id="name" maxlength="16" autocomplete="nickname" placeholder="Ton nom">
+      </label>
+      <button id="btn-create" class="primary big">Créer une partie</button>
+      <div class="join-row">
+        <input id="join-code" maxlength="5" placeholder="CODE" autocomplete="off">
+        <button id="btn-join">Rejoindre</button>
+      </div>
+      <button id="btn-resume" class="hidden">Reprendre la partie</button>
+      <p class="status" id="conn-status">Connexion…</p>
+      <p class="small"><a href="#" data-open="rules">Les règles</a></p>
+    </div>
+  </section>
+
+  <!-- Salon -->
+  <section id="lobby" class="screen hidden">
+    <div class="lobby-grid">
+      <div class="panel">
+        <div class="lobby-head">
+          <h2>Salon <span id="lobby-code" class="code"></span></h2>
+          <button id="btn-leave-lobby" class="ghost">Quitter</button>
+        </div>
+        <div class="share">
+          <span>Lien à envoyer :</span>
+          <input id="share-link" readonly>
+          <button id="btn-copy">Copier</button>
+        </div>
+        <p class="small" id="godot-hint"></p>
+        <h3>Places</h3>
+        <ol id="seat-list" class="seat-list"></ol>
+        <p class="small" id="spectators"></p>
+        <button id="btn-start" class="primary big">Lancer la partie</button>
+        <p class="small muted" id="start-hint"></p>
+      </div>
+      <div class="panel">
+        <h3>Règles de la table <span id="opt-host-note" class="small muted"></span></h3>
+        <form id="options" class="options"></form>
+      </div>
+      <div class="panel chat-panel">
+        <h3>Discussion</h3>
+        <div class="chat-log" id="lobby-chat"></div>
+        <form class="chat-form" data-chat><input maxlength="200" placeholder="Écrire…"><button>Envoyer</button></form>
+      </div>
+    </div>
+  </section>
+
+  <!-- Partie -->
+  <section id="game" class="screen hidden">
+    <div class="game-layout">
+      <div class="table-wrap">
+        <header class="topbar">
+          <span class="code-pill" id="game-code"></span>
+          <span id="game-info" class="game-info"></span>
+          <span class="spacer"></span>
+          <button class="ghost small-btn" id="btn-sound" title="Son">🔊</button>
+          <button class="ghost small-btn" data-open="rules">Règles</button>
+          <button class="ghost small-btn" id="btn-side">Journal</button>
+          <button class="ghost small-btn" id="btn-quit">Quitter</button>
+        </header>
+        <div id="felt" class="felt">
+          <div id="opponents"></div>
+          <div class="center">
+            <div class="deck-area" id="deck-area">
+              <div class="talon" id="talon"></div>
+              <div class="talon-count" id="talon-count"></div>
+            </div>
+            <div class="table-cards" id="table-cards"></div>
+            <div class="discard-area" id="discard-area">
+              <div class="discard" id="discard"></div>
+              <div class="talon-count" id="discard-count"></div>
+            </div>
+          </div>
+          <div id="banner" class="banner hidden"></div>
+          <div id="fx" class="fx"></div>
+        </div>
+        <div class="me-zone">
+          <div class="action-bar">
+            <div class="hint" id="hint"></div>
+            <div class="buttons" id="action-buttons"></div>
+          </div>
+          <div class="me-name" id="me-name"></div>
+          <div class="hand" id="hand"></div>
+        </div>
+      </div>
+      <aside class="side" id="side">
+        <h3>Joueurs</h3>
+        <ul id="score-list" class="score-list"></ul>
+        <h3>Journal</h3>
+        <div class="log" id="log"></div>
+        <h3>Discussion</h3>
+        <div class="chat-log" id="game-chat"></div>
+        <form class="chat-form" data-chat><input maxlength="200" placeholder="Écrire…"><button>Envoyer</button></form>
+      </aside>
+    </div>
+    <div id="over" class="overlay hidden">
+      <div class="panel over-panel">
+        <h2 id="over-title"></h2>
+        <p id="over-text"></p>
+        <ul id="over-scores" class="score-list"></ul>
+        <div class="row" id="over-buttons"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Règles -->
+  <div id="rules" class="overlay hidden">
+    <div class="panel rules-panel">
+      <button class="ghost close" data-close>✕</button>
+      <h2>Règles du Durak</h2>
+      <p><b>But :</b> se débarrasser de toutes ses cartes. Le dernier à en garder est le <b>durak</b> (le fou).</p>
+      <p><b>Couvrir :</b> une carte se couvre par une plus forte de la même couleur, ou par n'importe quel <b>atout</b>. Un atout ne se couvre que par un atout plus fort. L'atout est la couleur de la carte retournée sous le talon.</p>
+      <p><b>Le pli :</b> l'attaquant pose une carte. Le défenseur (son voisin de gauche) doit la couvrir. Les autres joueurs peuvent <b>rajouter</b> des cartes d'un rang déjà sur la table (6 au plus, et jamais plus que le défenseur n'a de cartes).</p>
+      <ul>
+        <li><b>Tout est couvert</b> et personne ne rajoute : les cartes sont défaussées, le défenseur attaque à son tour.</li>
+        <li><b>Je prends :</b> le défenseur ramasse toute la table (on peut encore lui donner des cartes) et passe son tour d'attaque.</li>
+      </ul>
+      <p>Après chaque pli, chacun recomplète à 6 cartes (le défenseur en dernier). Talon vide, celui qui n'a plus de carte sort.</p>
+      <p><b>Transfert</b> (variante Perevodnoy) : tant que rien n'est couvert, le défenseur peut poser une carte du même rang pour renvoyer l'attaque au joueur suivant.</p>
+      <p class="small muted">Comment jouer : clique une carte pour attaquer ou rajouter. En défense, clique la carte qui couvre ; si elle peut couvrir plusieurs cartes, clique ensuite la carte à couvrir. « Passer » dit que tu ne rajoutes plus rien.</p>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

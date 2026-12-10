@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="167.087" height="242.667" viewBox="0 0 167.087 242.667">
+  <defs>
+    <pattern id="lattice" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="14" height="14" fill="#7a1d24"/>
+      <rect x="0" y="0" width="7" height="7" fill="#8e2630"/>
+      <rect x="7" y="7" width="7" height="7" fill="#8e2630"/>
+      <circle cx="7" cy="7" r="1.6" fill="#d9b25f"/>
+    </pattern>
+  </defs>
+  <rect x="0.5" y="0.5" width="166.087" height="241.667" rx="10" ry="10" fill="#fbf8f1" stroke="#9a9a9a" stroke-width="1"/>
+  <rect x="9" y="9" width="149.087" height="224.667" rx="6" ry="6" fill="url(#lattice)" stroke="#d9b25f" stroke-width="2.5"/>
+  <rect x="15" y="15" width="137.087" height="212.667" rx="4" ry="4" fill="none" stroke="#d9b25f" stroke-width="1"/>
+  <g transform="translate(83.54 121.33)">
+    <ellipse rx="34" ry="44" fill="#fbf8f1" stroke="#d9b25f" stroke-width="3"/>
+    <ellipse rx="27" ry="37" fill="none" stroke="#7a1d24" stroke-width="1.5"/>
+    <path d="M0,-24 C9,-12 17,-6 17,4 C17,12 10,16 4,13 C5,19 7,23 10,26 L-10,26 C-7,23 -5,19 -4,13 C-10,16 -17,12 -17,4 C-17,-6 -9,-12 0,-24 Z" fill="#7a1d24"/>
+  </g>
+</svg>
