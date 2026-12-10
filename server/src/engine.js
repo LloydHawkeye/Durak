@@ -20,13 +20,11 @@ export const MAX_ATTACK = 6;
 
 export const DEFAULT_OPTIONS = Object.freeze({
   deck: 52, // 24 | 36 | 52
-  transfer: true, // une carte du même rang renvoie l'attaque au joueur suivant (Perevodnoy)
-  showTransfer: false, // transférer en montrant l'atout du même rang, sans le poser
+  transfer: true, // tant que rien n'est couvert, poser une carte du même rang renvoie l'attaque au joueur suivant
   throwIn: 'neighbours', // 'neighbours' (les deux voisins du défenseur) | 'all'
   firstBoutFive: false, // 5 cartes au plus au premier pli de la donne
   trumpExchange: false, // échange de la plus petite carte d'atout contre l'atout retourné
   twoTrumps: false, // un 2e atout caché sous le talon remplace le premier quand il est pioché
-  teams: false, // à 4 ou 6 : équipes alternées (places paires contre impaires)
   nextStart: 'left_of_fool', // 'left_of_fool' | 'fool_attacked' | 'lowest_trump'
 });
 
@@ -94,18 +92,15 @@ export function normalizeOptions(o = {}, players = 4) {
   const opt = {
     deck: [24, 36, 52].includes(Number(o.deck)) ? Number(o.deck) : d.deck,
     transfer: o.transfer !== undefined ? !!o.transfer : o.mode !== undefined ? o.mode === 'perevodnoy' : d.transfer,
-    showTransfer: !!o.showTransfer,
     throwIn: o.throwIn === 'all' ? 'all' : o.throwIn === 'neighbours' ? 'neighbours' : d.throwIn,
     firstBoutFive: !!o.firstBoutFive,
     trumpExchange: !!o.trumpExchange,
     twoTrumps: !!o.twoTrumps,
-    teams: !!o.teams,
     nextStart: ['left_of_fool', 'fool_attacked', 'lowest_trump'].includes(o.nextStart) ? o.nextStart : d.nextStart,
   };
   // 24 cartes : pas assez pour plus de 2 joueurs (4 × 6 = 24, aucun talon ni atout retourné).
   if (opt.deck === 24 && players > 3) opt.deck = 36;
   if (opt.deck === 36 && players > 6) opt.deck = 52;
-  if (players !== 4 && players !== 6) opt.teams = false;
   return opt;
 }
 
@@ -172,7 +167,6 @@ export function createGame({ players = 4, options = {}, dealer, fool = null, rng
     discard: [],
     out: Array(n).fill(false),
     finishOrder: [],
-    teams: opts.teams ? Array.from({ length: n }, (_, s) => s % 2) : null,
     attacker: 0,
     defender: 1,
     lead: 0, // attaquant au début du pli (ordre de la pioche)
@@ -181,10 +175,8 @@ export function createGame({ players = 4, options = {}, dealer, fool = null, rng
     passed: Array(n).fill(false),
     boutLimit: MAX_ATTACK,
     boutNo: 0,
-    shown: [], // atouts montrés pour transférer pendant ce pli
     pickedUp: [], // cartes ramassées (ne peuvent pas servir à l'échange du 6 d'atout)
     loser: null, // place du durak
-    loserTeam: null,
     draw: false,
     reveal: null, // {seat, card} : plus petit atout montré pour commencer
     events: [],
@@ -205,7 +197,6 @@ export function createGame({ players = 4, options = {}, dealer, fool = null, rng
     } else first = (dealerSeat + 1) % n;
   } else if (opts.nextStart === 'fool_attacked') {
     first = (fool - 1 + n) % n; // son voisin de droite attaque le durak
-    if (g.teams && g.teams[first] === g.teams[fool]) first = (fool + 1) % n;
   } else first = (fool + 1) % n; // voisin de gauche du durak (le durak a donné)
 
   g.events.push({ type: 'deal', dealer: dealerSeat, trump: trumpCard });
@@ -224,8 +215,6 @@ function addLog(g, seat, text) {
 // ------------------------------------------------------------------ places
 
 export const isActive = (g, s) => !g.out[s];
-export const teamOf = (g, s) => (g.teams ? g.teams[s] : s);
-export const sameTeam = (g, a, b) => (g.teams ? g.teams[a] === g.teams[b] : a === b);
 
 /** Prochaine place active après `s` (dans le sens du jeu) qui vérifie `pred`. */
 function nextSeat(g, s, pred = () => true) {
@@ -244,9 +233,9 @@ function prevSeat(g, s, pred = () => true) {
   return -1;
 }
 
-/** Défenseur attaqué par `s` : le prochain adversaire actif. */
+/** Défenseur attaqué par `s` : le prochain joueur actif. */
 function defenderAfter(g, s) {
-  return nextSeat(g, s, (t) => !sameTeam(g, s, t));
+  return nextSeat(g, s, (t) => t !== s);
 }
 
 function startBout(g, attacker) {
@@ -256,29 +245,34 @@ function startBout(g, attacker) {
   g.table = [];
   g.taking = false;
   g.passed = Array(g.n).fill(false);
-  g.shown = [];
   g.boutNo += 1;
   const cap = g.options.firstBoutFive && g.boutNo === 1 ? 5 : MAX_ATTACK;
   g.boutLimit = Math.min(cap, g.hands[g.defender].length);
 }
 
-/** Places qui peuvent rajouter des cartes pendant ce pli. */
-export function throwers(g) {
+/**
+ * Les attaquants du pli : l'attaquant principal (voisin de droite du défenseur) et l'autre
+ * voisin du défenseur, ou tous les autres joueurs avec l'option « tous ».
+ * L'attaquant principal d'abord, puis dans le sens du jeu.
+ */
+export function attackers(g) {
   if (g.phase !== 'play') return [];
   const def = g.defender;
-  if (g.table.length === 0) return [g.attacker];
   let list = [];
-  for (let s = 0; s < g.n; s++) {
-    if (s === def || !isActive(g, s) || sameTeam(g, s, def)) continue;
-    list.push(s);
-  }
-  if (g.options.throwIn === 'neighbours' && g.n > 2) {
-    const left = nextSeat(g, def, (t) => !sameTeam(g, t, def));
-    const right = prevSeat(g, def, (t) => !sameTeam(g, t, def));
+  for (let s = 0; s < g.n; s++) if (s !== def && isActive(g, s)) list.push(s);
+  if (g.options.throwIn === 'neighbours') {
+    const left = nextSeat(g, def, (t) => t !== def);
+    const right = prevSeat(g, def, (t) => t !== def);
     list = list.filter((s) => s === g.attacker || s === left || s === right);
   }
-  // L'attaquant principal d'abord, puis dans le sens du jeu.
   return list.sort((a, b) => ((a - g.attacker + g.n) % g.n) - ((b - g.attacker + g.n) % g.n));
+}
+
+/** Places qui peuvent poser des cartes maintenant : l'attaquant principal ouvre, puis tous les attaquants. */
+export function throwers(g) {
+  if (g.phase !== 'play') return [];
+  if (g.table.length === 0) return [g.attacker];
+  return attackers(g);
 }
 
 export const unbeaten = (g) => g.table.filter((p) => !p.d).length;
@@ -321,8 +315,7 @@ function transferTarget(g, extra) {
  * à `applyAction`.
  *   attack|C       poser C (attaque ou rajout)
  *   beat|i|C       couvrir la carte d'attaque n° i avec C
- *   transfer|C     transférer l'attaque en posant C (Perevodnoy)
- *   show|C         transférer en montrant l'atout C
+ *   transfer|C     transférer l'attaque en posant C (même rang, rien n'est encore couvert)
  *   take           ramasser
  *   pass           ne plus rien rajouter
  *   swap_trump     échanger le 6 d'atout contre l'atout retourné
@@ -341,10 +334,6 @@ export function legalActions(g, s) {
     const r = rankOf(g.table[0].a);
     if (transferTarget(g, 1) >= 0)
       for (const c of hand) if (rankOf(c) === r) acts.push({ key: `transfer|${c}`, type: 'transfer', card: c, to: transferTarget(g, 1) });
-    if (g.options.showTransfer && transferTarget(g, 0) >= 0)
-      for (const c of hand)
-        if (rankOf(c) === r && suitOf(c) === trump && !g.shown.includes(c))
-          acts.push({ key: `show|${c}`, type: 'show', card: c, to: transferTarget(g, 0) });
     acts.push({ key: 'take', type: 'take' });
   }
 
@@ -416,25 +405,16 @@ export function applyAction(g, s, key) {
       addLog(g, s, `{p${s}} couvre ${cardName(g.table[act.index].a)} avec ${cardName(act.card)}.`);
       break;
     }
-    case 'transfer':
-    case 'show': {
+    case 'transfer': {
       const to = act.to;
-      if (act.type === 'transfer') {
-        removeCard(act.card);
-        g.table.push({ a: act.card, d: null, by: s });
-      } else g.shown.push(act.card);
+      removeCard(act.card);
+      g.table.push({ a: act.card, d: null, by: s });
       g.attacker = s;
       g.defender = to;
       g.boutLimit = Math.min(g.options.firstBoutFive && g.boutNo === 1 ? 5 : MAX_ATTACK, g.hands[to].length);
       g.passed.fill(false);
-      g.events.push({ type: act.type, seat: s, card: act.card, to });
-      addLog(
-        g,
-        s,
-        act.type === 'transfer'
-          ? `{p${s}} transfère l'attaque à {p${to}} avec ${cardName(act.card)}.`
-          : `{p${s}} montre ${cardName(act.card)} et transfère l'attaque à {p${to}}.`,
-      );
+      g.events.push({ type: 'transfer', seat: s, card: act.card, to });
+      addLog(g, s, `{p${s}} transfère l'attaque à {p${to}} avec ${cardName(act.card)}.`);
       break;
     }
     case 'take':
@@ -488,7 +468,6 @@ function endBout(g) {
   }
   g.table = [];
   g.taking = false;
-  g.shown = [];
 
   // Pioche : l'attaquant du pli, puis dans le sens du jeu, le défenseur en dernier.
   const order = [];
@@ -525,10 +504,10 @@ function endBout(g) {
   if (checkOver(g)) return;
 
   // Pli suivant.
+  // Défense réussie : le défenseur attaque. Il a pris : son voisin de gauche attaque.
   let next;
-  if (taken) next = nextSeat(g, def, (t) => !sameTeam(g, t, def));
-  else if (isActive(g, def)) next = def;
-  else next = g.teams ? nextSeat(g, def, (t) => sameTeam(g, t, def)) : nextSeat(g, def);
+  if (!taken && isActive(g, def)) next = def;
+  else next = nextSeat(g, def, (t) => t !== def);
   if (next < 0) next = nextSeat(g, def);
   startBout(g, next);
 }
@@ -545,31 +524,16 @@ function revealSecondTrump(g, s, c) {
 function checkOver(g) {
   const active = [];
   for (let s = 0; s < g.n; s++) if (!g.out[s]) active.push(s);
-  if (g.teams) {
-    const teamsLeft = new Set(active.map((s) => g.teams[s]));
-    const teamsOut = [0, 1].filter((t) => !teamsLeft.has(t));
-    if (teamsOut.length === 0) return false;
-    g.phase = 'over';
-    if (teamsLeft.size === 0) {
-      g.draw = true;
-      addLog(g, null, 'Égalité : les deux équipes ont fini en même temps. Personne ne perd.');
-    } else {
-      g.loserTeam = [...teamsLeft][0];
-      g.loser = active[0];
-      addLog(g, null, `L'équipe de {p${active[0]}} garde des cartes : elle perd !`);
-    }
+  if (active.length > 1) return false;
+  g.phase = 'over';
+  if (active.length === 0) {
+    g.draw = true;
+    addLog(g, null, 'Égalité : les dernières mains se sont vidées ensemble. Personne ne perd.');
   } else {
-    if (active.length > 1) return false;
-    g.phase = 'over';
-    if (active.length === 0) {
-      g.draw = true;
-      addLog(g, null, 'Égalité : les dernières mains se sont vidées ensemble. Personne ne perd.');
-    } else {
-      g.loser = active[0];
-      addLog(g, active[0], `{p${active[0]}} est le durak !`);
-    }
+    g.loser = active[0];
+    addLog(g, active[0], `{p${active[0]}} est le durak !`);
   }
-  g.events.push({ type: 'over', loser: g.loser, loserTeam: g.loserTeam, draw: g.draw });
+  g.events.push({ type: 'over', loser: g.loser, draw: g.draw });
   return true;
 }
 
@@ -598,18 +562,16 @@ export function publicState(g) {
     handCounts: g.hands.map((h) => h.length),
     out: g.out.slice(),
     finishOrder: g.finishOrder.slice(),
-    teams: g.teams ? g.teams.slice() : null,
     table: g.table.map((p) => ({ a: p.a, d: p.d, by: p.by })),
     taking: g.taking,
     passed: g.passed.slice(),
+    attackers: attackers(g), // l'attaquant principal et l'autre voisin du défenseur
     throwers: throwers(g),
     pending: pendingSeats(g),
     limit: g.boutLimit,
     boutNo: g.boutNo,
-    shown: g.shown.slice(),
     reveal: g.reveal,
     loser: g.loser,
-    loserTeam: g.loserTeam,
     draw: g.draw,
     events: g.events.slice(),
     log: g.log.slice(-40),
@@ -633,8 +595,6 @@ export function actionLabel(g, a) {
       return `Couvrir ${cardName(g.table[a.index].a)} avec ${cardName(a.card)}`;
     case 'transfer':
       return `Transférer à {p${a.to}} avec ${cardName(a.card)}`;
-    case 'show':
-      return `Montrer ${cardName(a.card)} : transférer à {p${a.to}}`;
     case 'take':
       return 'Je prends';
     case 'pass':

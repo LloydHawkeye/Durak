@@ -37,9 +37,9 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`, ou `wss://xxx.t
 ```jsonc
 {
   "code": "K7QX2", "status": "lobby" | "playing" | "finished",
-  "options": { "players": 4, "deck": 52, "transfer": true, "showTransfer": false,
+  "options": { "players": 4, "deck": 52, "transfer": true,
                "throwIn": "neighbours", "firstBoutFive": false, "trumpExchange": false,
-               "twoTrumps": false, "teams": false, "nextStart": "left_of_fool" },
+               "twoTrumps": false, "nextStart": "left_of_fool" },
   "youAreHost": true, "yourSeat": 0,
   "publicUrl": "https://xxx.trycloudflare.com" | null, "lanUrls": ["http://192.168.1.20:3000"],
   "gamesPlayed": 2,
@@ -62,22 +62,22 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`, ou `wss://xxx.t
              "firstSuit": "D" },         // atout du début (différent de suit après le changement)
   "talonCount": 11, "discardCount": 8,
   "handCounts": [6, 6, 4, 7], "out": [false, false, false, false],
-  "teams": [0, 1, 0, 1] | null,
   "table": [ { "a": "9S", "d": "QS", "by": 2 }, { "a": "9H", "d": null, "by": 0 } ],
   "taking": false,                     // le défenseur a dit « Je prends »
   "passed": [false, true, false, false],
-  "throwers": [2, 0, 1],               // qui peut rajouter
+  "attackers": [0, 2],                 // les attaquants du pli (badge « attaque ») : l'attaquant principal et l'autre voisin
+  "throwers": [0, 2],                  // qui peut poser maintenant (seul l'attaquant principal tant que la table est vide)
   "pending": [3],                      // qui doit encore agir pour que le pli avance (les humains
                                        // valident toujours la fin de leur attaque : action « pass »)
-  "limit": 6, "boutNo": 5, "shown": [],
+  "limit": 6, "boutNo": 5,
   "reveal": { "seat": 2, "card": "6D" } | null,   // plus petit atout montré pour commencer
-  "loser": null, "loserTeam": null, "draw": false,
+  "loser": null, "draw": false,
   "events": [ ... ],                   // ce qui vient de se passer (pour animer)
   "log": [ { "seat": 2, "text": "Olga couvre 9♠ avec Dame♠." } ]
 }
 ```
 
-Événements : `deal {dealer, trump}` · `attack {seat, card}` · `beat {seat, card, index}` · `transfer {seat, card, to}` · `show {seat, card, to}` · `taking {seat}` · `pass {seat}` · `take {seat, count}` · `discard {seat, count}` · `draw {seat, count}` · `swap_trump {seat, card, got}` · `trump_change {seat, card}` · `out {seat}` · `over {loser, loserTeam, draw}`.
+Événements : `deal {dealer, trump}` · `attack {seat, card}` · `beat {seat, card, index}` · `transfer {seat, card, to}` · `taking {seat}` · `pass {seat}` · `take {seat, count}` · `discard {seat, count}` · `draw {seat, count}` · `swap_trump {seat, card, got}` · `trump_change {seat, card}` · `out {seat}` · `over {loser, draw}`.
 
 ### `me` (privé)
 
@@ -89,7 +89,6 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`, ou `wss://xxx.t
     { "key": "attack|7S", "type": "attack", "card": "7S", "label": "Rajouter 7♠" },
     { "key": "beat|1|KD", "type": "beat", "card": "KD", "index": 1, "label": "Couvrir 9♥ avec Roi♦" },
     { "key": "transfer|9D", "type": "transfer", "card": "9D", "to": 1, "label": "Transférer à Ivan avec 9♦" },
-    { "key": "show|9D", "type": "show", "card": "9D", "to": 1 },
     { "key": "take", "type": "take" },
     { "key": "pass", "type": "pass", "label": "J'ai fini d'attaquer" },
     { "key": "swap_trump", "type": "swap_trump", "card": "6D" }

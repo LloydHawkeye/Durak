@@ -7,7 +7,7 @@
 ##   --server=ws://hote:3000/ws    serveur à utiliser (un lien https://….trycloudflare.com marche aussi)
 ##   --name=Olga                   nom du joueur
 ##   --fresh-id                    nouvel identifiant (plusieurs fenêtres sur un même PC)
-##   --autotest [--players=4] [--shots=dossier] [--options=podkidnoy,all,deck36,twoTrumps,teams,…] [--join=CODE]
+##   --autotest [--players=4] [--shots=dossier] [--options=podkidnoy,all,deck36,twoTrumps,trumpExchange,firstBoutFive] [--join=CODE]
 ##                                 partie automatique de test, avec captures d'écran
 ##                                 (--join : rejoint une partie existante au lieu d'en créer une)
 extends Control
@@ -28,7 +28,6 @@ const FELT := Color("#1f6b45")
 const WOOD := Color("#5a3a22")
 const RED := Color("#c84b4b")
 const GREEN := Color("#2f8a4c")
-const TEAM_COLORS := [Color("#7fa6e6"), Color("#e6927f")]
 const SUIT_SYMBOLS := {"S": "♠", "H": "♥", "D": "♦", "C": "♣"}
 const SUIT_NAMES := {"S": "pique", "H": "cœur", "D": "carreau", "C": "trèfle"}
 const RANK_NAMES := {"J": "Valet", "Q": "Dame", "K": "Roi", "A": "As"}
@@ -44,17 +43,14 @@ const OPTION_FIELDS := [
 	{"key": "players", "label": "Nombre de places", "type": "select", "values": [[2, "2"], [3, "3"], [4, "4"], [5, "5"], [6, "6"]]},
 	{"key": "deck", "label": "Paquet", "type": "select", "values": [[24, "24 cartes (du 9)"], [36, "36 cartes (du 6)"], [52, "52 cartes (du 2)"]]},
 	{"key": "throwIn", "label": "Qui attaque le défenseur", "type": "select", "values": [["neighbours", "Ses deux voisins"], ["all", "Tous les autres joueurs"]],
-		"help": "Avec « ses deux voisins », seuls les joueurs assis juste à gauche et juste à droite du défenseur posent et rajoutent des cartes."},
+		"help": "Avec « ses deux voisins », le joueur à droite du défenseur ouvre l'attaque, puis celui à sa gauche peut aussi poser des cartes : ce sont les deux attaquants."},
 	{"key": "transfer", "label": "Transfert", "type": "check",
-		"help": "Tant que rien n'est couvert, le défenseur qui a une carte du même rang que l'attaque peut la poser : l'attaque passe au joueur suivant. Décoché : on ne peut que couvrir ou prendre."},
-	{"key": "showTransfer", "label": "Transférer en montrant l'atout du même rang (sans le poser)", "type": "check"},
+		"help": "Avant d'avoir couvert quoi que ce soit, le défenseur qui a une carte du même rang que l'attaque la pose : l'attaque passe au joueur suivant, qui doit couvrir toutes les cartes (ou transférer à son tour). Décoché : on ne peut que couvrir ou prendre."},
 	{"key": "firstBoutFive", "label": "5 cartes au plus au premier pli", "type": "check"},
 	{"key": "trumpExchange", "label": "Échange du plus petit atout contre l'atout retourné", "type": "check",
 		"help": "Le 2 d'atout avec 52 cartes, le 6 avec 36, le 9 avec 24."},
 	{"key": "twoTrumps", "label": "Deux atouts", "type": "check",
 		"help": "Une carte cachée est glissée sous l'atout retourné. Celui qui la pioche (la toute dernière du talon) la montre : sa couleur devient le nouvel atout."},
-	{"key": "teams", "label": "En équipes", "type": "check",
-		"help": "Partenaires assis en alternance (places 1-3 contre 2-4, ou 1-3-5 contre 2-4-6) : on n'attaque jamais son partenaire, et l'équipe qui garde des cartes à la fin perd. Sans équipes, chacun joue pour soi."},
 	{"key": "nextStart", "label": "Parties suivantes : qui attaque", "type": "select", "values": [["left_of_fool", "Le voisin de gauche du durak"], ["fool_attacked", "On attaque le durak"], ["lowest_trump", "Le plus petit atout"]]},
 ]
 
@@ -736,7 +732,7 @@ const RULES_TEXT := """[b]But :[/b] se débarrasser de toutes ses cartes. Le der
 
 [b]Couvrir :[/b] une carte se couvre par une plus forte de la même couleur, ou par n'importe quel [b]atout[/b]. Un atout ne se couvre que par un atout plus fort. L'atout est la couleur de la carte retournée sous le talon.
 
-[b]Le pli :[/b] l'attaquant pose une carte. Le défenseur (son voisin de gauche) doit la couvrir. Ses [b]deux voisins[/b] peuvent [b]rajouter[/b] des cartes d'un rang déjà sur la table (6 au plus, et jamais plus que le défenseur n'a de cartes). Quand ils ont fini, ils le disent (« J'ai fini d'attaquer »).
+[b]Le pli :[/b] l'attaquant pose une carte. Le défenseur (son voisin de gauche) doit la couvrir. Ses [b]deux voisins[/b] sont les attaquants : celui de droite ouvre, puis tous deux peuvent [b]rajouter[/b] des cartes d'un rang déjà sur la table (6 au plus, et jamais plus que le défenseur n'a de cartes). Quand ils ont fini, ils le disent (« J'ai fini d'attaquer »).
 • [b]Tout est couvert[/b] et personne ne rajoute : les cartes sont défaussées, le défenseur attaque à son tour.
 • [b]Je prends :[/b] le défenseur ramasse toute la table (on peut encore lui donner des cartes) et passe son tour d'attaque.
 
@@ -900,9 +896,7 @@ func _on_message(msg: Dictionary) -> void:
 							opts["throwIn"] = "all"
 						elif o == "deck36":
 							opts["deck"] = 36
-						elif o == "teams":
-							opts["teams"] = true
-						elif o in ["firstBoutFive", "trumpExchange", "showTransfer", "twoTrumps"]:
+						elif o in ["firstBoutFive", "trumpExchange", "twoTrumps"]:
 							opts[o] = true
 				Net.send_msg({"t": "create", "name": player_name, "options": opts})
 		"state":
@@ -999,7 +993,7 @@ func _render_lobby() -> void:
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 8)
 		row.add_child(h)
-		var num := _label(" %d " % (i + 1), 15, TEAM_COLORS[i % 2] if opts.get("teams", false) else GOLD)
+		var num := _label(" %d " % (i + 1), 15, GOLD)
 		h.add_child(num)
 		var who := ""
 		var kind := str(st.kind)
@@ -1048,12 +1042,8 @@ func _render_lobby() -> void:
 func _option_visible(key: String, o: Dictionary) -> bool:
 	var n := int(o.players)
 	match key:
-		"showTransfer":
-			return bool(o.get("transfer", false))
 		"throwIn":
 			return n >= 4
-		"teams":
-			return n == 4 or n == 6
 	return true
 
 
@@ -1144,24 +1134,40 @@ func _role(s: int) -> Array:
 	if str(g.phase) == "over":
 		if g.draw:
 			return []
-		var lost: bool = (g.teams != null and int(g.teams[s]) == int(g.loserTeam)) if g.teams != null else (g.loser != null and int(g.loser) == s)
-		return ["durak", RED] if lost else []
+		return ["durak", RED] if g.loser != null and int(g.loser) == s else []
 	if g.out[s]:
 		return ["sorti", Color("#f3ead8")]
 	if s == int(g.defender):
 		return ["prend", Color("#e66f6f")] if g.taking else ["défend", Color("#6fb2e6")]
-	if s == int(g.attacker):
-		return ["attaque", Color("#e8b44a")]
-	if g.table.size() > 0 and g.passed[s] and s in _ints(g.throwers):
-		return ["passe", Color("#9bb79f")]
+	if s in _attackers():
+		return ["a fini", Color("#9bb79f")] if g.table.size() > 0 and g.passed[s] else ["attaque", Color("#e8b44a")]
 	return []
+
+
+## L'attaquant principal et l'autre voisin du défenseur (ou tous, selon l'option).
+func _attackers() -> Array:
+	var g := game
+	if g.get("attackers") is Array and not g.attackers.is_empty():
+		return _ints(g.attackers)
+	return [int(g.attacker)]
+
+
+## « Nicolas et Boris attaquent Ivan »
+func _attack_text() -> String:
+	var names := []
+	for a in _attackers():
+		names.append(_seat_name(a))
+	var who: String = names[0]
+	if names.size() > 1:
+		who = "%s et %s" % [", ".join(names.slice(0, names.size() - 1)), names[-1]]
+	return "%s %s %s" % [who, "attaquent" if names.size() > 1 else "attaque", _seat_name(int(game.defender))]
 
 
 func _nameplate(s: int) -> Control:
 	var g := game
 	var p := PanelContainer.new()
 	var acting: bool = str(g.phase) == "play" and s in _ints(g.pending)
-	var border: Color = GOLD if acting else (TEAM_COLORS[int(g.teams[s])] if g.teams != null else Color(0, 0, 0, 0))
+	var border: Color = GOLD if acting else Color(0, 0, 0, 0)
 	var st := _sb(Color(0.04, 0.08, 0.06, 0.82), 14, border, 2)
 	st.content_margin_left = 10
 	st.content_margin_right = 10
@@ -1210,8 +1216,6 @@ func _render_game() -> void:
 		parts.append("attaque par les voisins")
 	if g.options.get("twoTrumps", false):
 		parts.append("deux atouts")
-	if g.teams != null:
-		parts.append("équipes")
 	game_info.text = " · ".join(parts)
 	sound_btn.text = "Son : non" if muted else "Son : oui"
 	_render_felt()
@@ -1364,7 +1368,7 @@ func _render_felt() -> void:
 			center_layer.add_child(d)
 			table_views.append(d)
 	if items.is_empty() and str(g.phase) == "play":
-		var e := _label("%s attaque %s" % [_seat_name(int(g.attacker)), _seat_name(int(g.defender))], 16, Color(1, 1, 1, 0.55))
+		var e := _label(_attack_text(), 16, Color(1, 1, 1, 0.55))
 		e.position = Vector2((tx0 + tx1) / 2 - 110, cy - 10)
 		e.size = Vector2(220, 20)
 		e.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1536,8 +1540,6 @@ func _render_buttons() -> void:
 			_style_button(pass_btn, GREEN, Color.WHITE)
 			pass_btn.tooltip_text = "Je ne rajoute plus rien : le pli peut se terminer"
 			action_box.add_child(pass_btn)
-		elif t == "show":
-			action_box.add_child(_button("Montrer %s → %s" % [_card_name(str(a.card)), _seat_name(int(a.to))], func(): _do_act(key)))
 		elif t == "swap_trump":
 			action_box.add_child(_button("Échanger %s contre l'atout" % _card_name(str(a.card)), func(): _do_act(key)))
 	if pass_btn == null:
@@ -1592,6 +1594,8 @@ func _render_hint() -> void:
 	elif s == int(g.attacker) and g.table.is_empty():
 		text = "À toi d'attaquer %s : pose une carte." % _seat_name(int(g.defender))
 		urgent = true
+	elif g.table.is_empty() and s in _attackers():
+		text = "Tu attaques aussi %s : tu pourras rajouter dès que %s aura posé." % [_seat_name(int(g.defender)), _seat_name(int(g.attacker))]
 	elif has.call("attack"):
 		var ranks := []
 		for a in acts:
@@ -1612,7 +1616,7 @@ func _render_hint() -> void:
 	elif g.table.size() > 0:
 		text = "%s prend…" % _seat_name(int(g.defender))
 	else:
-		text = "%s attaque %s…" % [_seat_name(int(g.attacker)), _seat_name(int(g.defender))]
+		text = _attack_text() + "…"
 	hint_label.text = text
 	hint_label.add_theme_color_override("font_color", GOLD_LIGHT if urgent else TEXT)
 
@@ -1655,14 +1659,6 @@ func _render_over() -> void:
 	if g.draw:
 		title = "Égalité !"
 		text = "Les dernières mains se sont vidées ensemble : personne ne perd."
-	elif g.teams != null:
-		var names := []
-		for i in int(g.players):
-			if int(g.teams[i]) == int(g.loserTeam):
-				names.append(_seat_name(i))
-		lost = s >= 0 and int(g.teams[s]) == int(g.loserTeam)
-		title = ("L'équipe de %s perd" % " et ".join(names)) if s < 0 else ("Ton équipe a perdu…" if lost else "Ton équipe a gagné !")
-		text = "Durak : %s." % " et ".join(names)
 	else:
 		lost = int(g.loser) == s
 		title = "Tu es le durak !" if lost else "%s est le durak !" % _seat_name(int(g.loser))
@@ -1744,7 +1740,7 @@ func _animate_after(g: Dictionary) -> void:
 					v.position = from
 					v.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT).tween_property(v, "position", to, 0.4)
 			_play("place", 0.7)
-		if t in ["transfer", "show"]:
+		if t == "transfer":
 			_banner("%s transfère l'attaque à %s !" % [_seat_name(int(e.seat)), _seat_name(int(e.to))])
 		elif t == "taking":
 			_banner("%s prend !" % _seat_name(int(e.seat)))

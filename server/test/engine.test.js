@@ -199,12 +199,12 @@ test('parties complètes entre bots, toutes options', () => {
     [2, { deck: 24, transfer: false }],
     [3, {}],
     [4, {}],
-    [4, { teams: true }],
+    [4, { throwIn: 'all' }],
     [5, { deck: 36 }],
     [6, {}],
-    [6, { deck: 36, teams: true }],
+    [6, { deck: 36 }],
     [3, { transfer: false, throwIn: 'all' }],
-    [4, { showTransfer: true, firstBoutFive: true, trumpExchange: true }],
+    [4, { firstBoutFive: true, trumpExchange: true }],
     [5, { throwIn: 'all', twoTrumps: true }],
     [2, { trumpExchange: true, twoTrumps: true }],
     [4, { twoTrumps: true, trumpExchange: true, deck: 36 }],
@@ -218,7 +218,6 @@ test('parties complètes entre bots, toutes options', () => {
       const total = g.hands.reduce((s, h) => s + h.length, 0) + g.discard.length + g.talon.length;
       assert.equal(total, g.options.deck);
       if (g.draw) draws++;
-      else if (g.teams) assert.ok(g.loserTeam === 0 || g.loserTeam === 1);
       else assert.equal(g.out.filter((o) => !o).length, 1);
     }
     assert.ok(draws < 150);
@@ -246,6 +245,45 @@ test('voisins : à 5 joueurs, seuls les deux voisins du défenseur rajoutent', (
   E.applyAction(g, a, keys(g, a).find((k) => k.startsWith('attack|')));
   const d = g.defender;
   assert.deepEqual(E.throwers(g).sort(), [(d + 4) % 5, (d + 1) % 5].sort());
+});
+
+test('les deux voisins du défenseur sont attaquants dès le début du pli', () => {
+  const g = E.createGame({ players: 5, rng: rng(4) });
+  const a = g.attacker;
+  const d = g.defender;
+  assert.deepEqual(E.attackers(g), [a, (d + 1) % 5]);
+  assert.deepEqual(E.publicState(g).attackers, [a, (d + 1) % 5]);
+  assert.deepEqual(E.throwers(g), [a]); // seul l'attaquant principal ouvre
+});
+
+test('transfert : on pose une carte du même rang, et seulement avant d’avoir couvert', () => {
+  // Anciennes options ignorées : plus d'équipes ni de transfert en montrant l'atout.
+  const o = E.normalizeOptions({ teams: true, showTransfer: true }, 4);
+  assert.equal(o.teams, undefined);
+  assert.equal(o.showTransfer, undefined);
+  let checked = 0;
+  for (let seed = 1; seed < 400 && checked < 5; seed++) {
+    const g = E.createGame({ players: 3, rng: rng(seed), options: { throwIn: 'all' } });
+    const a = g.attacker;
+    const d = g.defender;
+    const atk = g.hands[a].find((c) => g.hands[d].some((x) => x !== c && x[x.length - 1] && x.slice(0, -1) === c.slice(0, -1)));
+    if (!atk) continue;
+    E.applyAction(g, a, `attack|${atk}`);
+    const acts = E.legalActions(g, d);
+    assert.ok(acts.some((x) => x.type === 'transfer'));
+    assert.ok(!acts.some((x) => x.type === 'show'));
+    // Couvrir d'abord une carte : plus de transfert.
+    const beat = acts.find((x) => x.type === 'beat');
+    if (!beat || g.table.length !== 1) continue;
+    E.applyAction(g, d, beat.key);
+    if (g.defender !== d || g.table.length === 0) continue;
+    // Rajouter une carte du même rang ne rouvre pas le transfert.
+    const t = E.throwers(g).find((s) => E.legalActions(g, s).some((x) => x.type === 'attack'));
+    if (t !== undefined) E.applyAction(g, t, E.legalActions(g, t).find((x) => x.type === 'attack').key);
+    if (g.defender === d) assert.ok(!E.legalActions(g, d).some((x) => x.type === 'transfer'));
+    checked++;
+  }
+  assert.ok(checked > 0);
 });
 
 test('un humain valide toujours la fin de son attaque, même sans carte à rajouter', () => {

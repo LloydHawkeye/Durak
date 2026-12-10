@@ -45,8 +45,6 @@ export function botAction(g, seat, level = 'normal', rng = Math.random) {
 
   // ---------------------------------------------------------------- défense
   if (seat === g.defender && g.table.length > 0 && !g.taking && unbeaten(g) > 0) {
-    const show = byType('show')[0];
-    if (show) return show.key; // ne coûte rien
     const plan = coverPlan(g, hand);
     const transfers = byType('transfer').sort((a, b) => cost(g, a.card) - cost(g, b.card));
     const planCost = plan ? plan.reduce((s, p) => s + cost(g, p.card), 0) : Infinity;

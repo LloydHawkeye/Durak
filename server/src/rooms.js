@@ -501,12 +501,7 @@ export class Room {
       this.status = 'finished';
       this.gamesPlayed += 1;
       if (g.draw) this.systemChat('Égalité : personne ne perd cette fois.');
-      else if (g.teams) {
-        const losers = this.seats.map((_, s) => s).filter((s) => g.teams[s] === g.loserTeam);
-        for (const s of losers) this.fools[s] += 1;
-        this.lastFool = g.loser;
-        this.systemChat(`L'équipe de ${losers.map((s) => this.nameOf(s)).join(' et ')} perd la partie !`);
-      } else {
+      else {
         this.fools[g.loser] += 1;
         this.lastFool = g.loser;
         this.systemChat(`${this.nameOf(g.loser)} est le durak !`);

@@ -86,8 +86,6 @@ input, select {
 .seat-list li { display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.6rem; border-radius: 8px; background: #fff; border: 1px solid #e6dcc8; }
 .seat-list li.you { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .seat-list .num { width: 1.6rem; height: 1.6rem; border-radius: 50%; display: grid; place-items: center; background: #efe6d3; font-weight: 700; font-size: 0.85rem; }
-.seat-list .team0 .num, .seat-list li.team0 .num { background: #c9d8f0; }
-.seat-list li.team1 .num { background: #f2cfc4; }
 .seat-list .who { flex: 1; }
 .seat-list .tag { font-size: 0.75rem; padding: 0.05rem 0.4rem; border-radius: 10px; background: #efe6d3; color: var(--muted); margin-left: 0.3rem; }
 .seat-list .off { color: #b14; }
@@ -157,8 +155,6 @@ input, select {
   align-items: center;
   border: 2px solid transparent;
 }
-.nameplate.team0 { box-shadow: 0 0 0 2px #7fa6e6 inset; }
-.nameplate.team1 { box-shadow: 0 0 0 2px #e6927f inset; }
 .nameplate.acting { border-color: var(--gold); animation: glow 1.3s ease-in-out infinite; }
 .nameplate .off { color: #ff9a9a; font-size: 0.75rem; }
 .role { font-size: 0.72rem; font-weight: 700; padding: 0.05rem 0.4rem; border-radius: 8px; text-transform: uppercase; letter-spacing: 0.04em; }

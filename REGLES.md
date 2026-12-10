@@ -41,11 +41,11 @@ Règles relevées le 10 décembre 2026 sur six sources :
 | **Égalité** | Si le dernier pli vide les deux dernières mains : **pas de perdant** (Pagat, Regles.com, officialgamerules), le perdant précédent redonne. Wikipédia et BGA n'en parlent pas. |
 | **Jeu en équipes** | Pagat : à 4 (2 contre 2, partenaires face à face) ou à 6 (3 contre 3, alternés). On n'attaque pas son partenaire ; l'équipe qui garde des cartes perd. |
 | **Taille du paquet** | 24 cartes (du 9) à 2 joueurs, 52 cartes à 5–6 joueurs (le 2 d'atout est alors la carte échangeable). |
-| **Transfert (Perevodnoy)** | Le défenseur qui a une carte **du même rang** que l'attaque peut la poser et **transférer** l'attaque au joueur suivant, tant qu'aucune carte n'est couverte, et seulement si le nouveau défenseur a assez de cartes. Crazy Panda : pas de transfert au premier tour. Pagat : variante où l'on transfère en **montrant** l'atout du même rang sans le poser. |
+| **Transfert (Perevodnoy)** | Le défenseur qui a une carte **du même rang** que l'attaque peut la poser et **transférer** l'attaque au joueur suivant, tant qu'aucune carte n'est couverte (Wikipédia russe : « avant de commencer à se défendre » ; Pagat : « une fois une carte couverte, on ne peut plus transférer »), et seulement si le nouveau défenseur a assez de cartes. L'attaquant peut ouvrir avec plusieurs cartes du même rang. Crazy Panda : pas de transfert au premier tour. Variante (Pagat « s proyezdnym », Wikipédia russe « par accord ») : transférer en **montrant** l'atout du même rang sans le poser ; non retenue. |
 | **Erreur de Wikipédia** | Son introduction inverse « qui attaque après une défense réussie / ratée » ; ses sections détaillées (et toutes les autres sources) disent bien : défense réussie → le défenseur attaque ; défense ratée → son voisin de gauche attaque. |
 | **Prostoy (ancien)** | 5 cartes, attaques par combinaisons (1, paire + 1, deux paires + 1), pas de rajouts. Forme rare aujourd'hui : non retenue. |
 
-Autres variantes relevées mais non retenues (régionales ou rares) : pique bat pique, durak sans atout, atout changeant, durak à 2 atouts (*Severny*), « Tchoukotka » (sans pioche), durak « poker », 6 jokers, « épaulettes » (finir par des 6).
+Autres variantes relevées mais non retenues (régionales ou rares) : jeu en équipes, transfert en montrant l'atout, pique bat pique, durak sans atout, « Tchoukotka » (sans pioche), durak « poker », 6 jokers, « épaulettes » (finir par des 6).
 
 ---
 
@@ -64,7 +64,7 @@ Autres variantes relevées mais non retenues (régionales ou rares) : pique bat 
 
 1. L'**attaquant** pose une carte, n'importe laquelle.
 2. Le **défenseur** (son voisin de gauche) couvre chaque carte d'attaque par une carte plus forte de la même couleur ou par un atout. Avec le transfert, il peut aussi renvoyer l'attaque (voir plus bas).
-3. Tant que le pli n'est pas fini, **les deux voisins du défenseur** (l'attaquant et le joueur à gauche du défenseur) peuvent **rajouter** des cartes d'un rang déjà sur la table. Option : tous les joueurs sauf le défenseur.
+3. Les **deux voisins du défenseur** sont les attaquants : celui de droite (l'attaquant principal) ouvre, puis tous deux peuvent **rajouter** des cartes d'un rang déjà sur la table tant que le pli n'est pas fini. Option : tous les joueurs sauf le défenseur.
 4. Limite : **6 cartes d'attaque** par pli, et **jamais plus que le défenseur n'avait de cartes** au début du pli.
 5. Le pli se termine :
    - **défense réussie** : toutes les cartes sont couvertes et chaque attaquant a dit « **J'ai fini d'attaquer** ». Les cartes vont à la défausse ; **le défenseur devient l'attaquant** ;
@@ -76,7 +76,6 @@ Autres variantes relevées mais non retenues (régionales ou rares) : pique bat 
 - Talon vide, un joueur qui n'a plus de carte **sort** (il a gagné).
 - Le **dernier joueur avec des cartes est le durak**. Il donne la partie suivante.
 - Si le dernier pli vide les deux dernières mains, **personne ne perd** (égalité) ; le perdant précédent redonne.
-- En équipes : dès que tous les joueurs d'une équipe sont sortis, l'**autre équipe perd**.
 
 ### Qui commence
 
@@ -91,18 +90,18 @@ Autres variantes relevées mais non retenues (régionales ou rares) : pique bat 
 | Paquet | 24 cartes (à 2 ou 3), 36 cartes, **52 cartes** |
 | Qui attaque le défenseur | **ses deux voisins**, tous les autres joueurs |
 | Transfert (une carte du même rang renvoie l'attaque) | **oui**, non |
-| Transférer en montrant l'atout du même rang | **non**, oui |
 | 5 cartes au plus au premier pli | **non**, oui |
 | Échange du plus petit atout (2 avec 52 cartes, 6 avec 36, 9 avec 24) | **non**, oui |
 | Deux atouts (Durak *Severny*) | **non**, oui |
-| En équipes (à 4 : 2 contre 2 ; à 6 : 3 contre 3) | **non**, oui |
 | Qui commence les parties suivantes | **voisin de gauche du durak**, on attaque le durak, plus petit atout |
 
-**Les équipes** : sans cette option, chacun joue pour soi. Avec, les partenaires sont assis en alternance (places 1 et 3 contre 2 et 4 ; à 6 : 1-3-5 contre 2-4-6). Comme on est attaqué par ses voisins, ce sont toujours des adversaires qui attaquent ; on ne rajoute jamais sur son partenaire. Dès que tous les joueurs d'une équipe se sont débarrassés de leurs cartes, l'autre équipe perd.
+Chacun joue pour soi (le jeu en équipes de Pagat a été retiré : les testeurs ne le connaissent pas).
 
 ### Le transfert (par défaut)
 
-Tant qu'**aucune carte n'est couverte** et que toutes les cartes de la table ont **le même rang**, le défenseur peut poser une carte de ce rang : l'attaque passe au joueur suivant, qui doit défendre contre **toutes** les cartes. Il peut à son tour transférer. Interdit si le nouveau défenseur a moins de cartes en main qu'il n'y en aurait sur la table, ou si la table dépasserait 6 cartes. Avec l'option « montrer l'atout », le défenseur qui a l'atout de ce rang peut le montrer au lieu de le poser (une fois par carte et par pli).
+Tant qu'**aucune carte n'est couverte** et que toutes les cartes de la table ont **le même rang**, le défenseur peut poser une carte de ce rang : l'attaque passe au joueur suivant, qui doit défendre contre **toutes** les cartes. Il peut à son tour transférer. Interdit si le nouveau défenseur a moins de cartes en main qu'il n'y en aurait sur la table, ou si la table dépasserait 6 cartes. La carte se **pose** toujours (n'importe quelle couleur), et seulement **avant d'avoir couvert** : dès qu'une carte est couverte, le transfert n'est plus possible, même si on rajoute ensuite une carte du même rang.
+
+Exemple : Nicolas attaque Ivan avec un 6 ; Olga (l'autre voisin d'Ivan) rajoute un autre 6. Ivan, qui a aussi un 6, le pose : les trois 6 passent à Boris, qui doit les couvrir tous (ou transférer avec le dernier 6).
 
 ### Deux atouts (option)
 

@@ -190,15 +190,14 @@ const OPTION_FIELDS = [
     type: 'select',
     values: [['neighbours', 'Ses deux voisins'], ['all', 'Tous les autres joueurs']],
     show: (o) => o.players >= 4,
-    help: "Avec « ses deux voisins », seuls les joueurs assis juste à gauche et juste à droite du défenseur posent et rajoutent des cartes.",
+    help: "Avec « ses deux voisins », le joueur à droite du défenseur ouvre l'attaque, puis celui à sa gauche peut aussi poser des cartes : ce sont les deux attaquants.",
   },
   {
     key: 'transfer',
     label: 'Transfert',
     type: 'check',
-    help: "Tant que rien n'est couvert, le défenseur qui a une carte du même rang que l'attaque peut la poser : l'attaque passe au joueur suivant (Durak « Perevodnoy »). Décoché : on ne peut que couvrir ou prendre (« Podkidnoy »).",
+    help: "Avant d'avoir couvert quoi que ce soit, le défenseur qui a une carte du même rang que l'attaque la pose : l'attaque passe au joueur suivant, qui doit couvrir toutes les cartes (ou transférer à son tour). Décoché : on ne peut que couvrir ou prendre.",
   },
-  { key: 'showTransfer', label: "Transférer en montrant l'atout du même rang (sans le poser)", type: 'check', show: (o) => o.transfer },
   { key: 'firstBoutFive', label: '5 cartes au plus au premier pli', type: 'check' },
   {
     key: 'trumpExchange',
@@ -211,13 +210,6 @@ const OPTION_FIELDS = [
     label: 'Deux atouts',
     type: 'check',
     help: "Une carte cachée est glissée sous l'atout retourné. Celui qui la pioche (la toute dernière du talon) la montre : sa couleur devient le nouvel atout.",
-  },
-  {
-    key: 'teams',
-    label: 'En équipes',
-    type: 'check',
-    show: (o) => o.players === 4 || o.players === 6,
-    help: "Partenaires assis en alternance (places 1-3 contre 2-4, ou 1-3-5 contre 2-4-6) : on n'attaque jamais son partenaire, et l'équipe qui garde des cartes à la fin perd. Sans équipes, chacun joue pour soi.",
   },
   {
     key: 'nextStart',
@@ -283,7 +275,6 @@ function renderLobby() {
   const host = r.youAreHost;
   r.seats.forEach((st, i) => {
     const li = document.createElement('li');
-    if (r.options.teams) li.classList.add(`team${i % 2}`);
     if (st.isYou) li.classList.add('you');
     const num = document.createElement('span');
     num.className = 'num';
@@ -412,14 +403,25 @@ function seatPos(s) {
 function roleOf(g, s) {
   if (g.phase === 'over') {
     if (g.draw) return null;
-    if (g.teams ? g.teams[s] === g.loserTeam : g.loser === s) return ['fool', 'durak'];
+    if (g.loser === s) return ['fool', 'durak'];
     return null;
   }
   if (g.out[s]) return ['out', 'sorti'];
   if (s === g.defender) return g.taking ? ['take', 'prend'] : ['def', 'défend'];
-  if (s === g.attacker) return ['atk', 'attaque'];
-  if (g.table.length && g.passed[s] && g.throwers.includes(s)) return ['pass', 'passe'];
+  if (attackersOf(g).includes(s)) return g.table.length && g.passed[s] ? ['pass', 'a fini'] : ['atk', 'attaque'];
   return null;
+}
+
+/** L'attaquant principal et l'autre voisin du défenseur (ou tous, selon l'option). */
+function attackersOf(g) {
+  return g.attackers?.length ? g.attackers : [g.attacker];
+}
+
+/** « Nicolas et Boris attaquent Ivan » */
+function attackText(g) {
+  const names = attackersOf(g).map(seatName);
+  const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} et ${names[names.length - 1]}` : names[0];
+  return `${who} ${names.length > 1 ? 'attaquent' : 'attaque'} ${seatName(g.defender)}`;
 }
 
 function renderGame() {
@@ -429,7 +431,6 @@ function renderGame() {
   const parts = [`${g.options.deck} cartes`, g.options.transfer ? 'transfert' : 'sans transfert'];
   if (g.options.throwIn === 'neighbours' && g.players >= 4) parts.push('attaque par les voisins');
   if (g.options.twoTrumps) parts.push('deux atouts');
-  if (g.teams) parts.push('équipes');
   $('#game-info').textContent = parts.join(' · ');
   $('#btn-sound').textContent = sound.isMuted() ? '🔇' : '🔊';
   renderOpponents();
@@ -478,7 +479,6 @@ function nameplate(s) {
   const st = S.room.seats[s];
   const p = document.createElement('div');
   p.className = 'nameplate';
-  if (g.teams) p.classList.add(`team${g.teams[s]}`);
   if (g.pending.includes(s) && g.phase === 'play') p.classList.add('acting');
   p.append(document.createTextNode(seatName(s)));
   if (st?.kind === 'bot') {
@@ -580,7 +580,7 @@ function renderTable() {
   if (!g.table.length && g.phase === 'play') {
     const empty = document.createElement('div');
     empty.className = 'table-empty';
-    empty.textContent = `${seatName(g.attacker)} attaque ${seatName(g.defender)}`;
+    empty.textContent = attackText(g);
     box.append(empty);
   }
   if (g.table.length && g.phase === 'play') {
@@ -674,7 +674,6 @@ function renderButtons() {
       b.title = 'Je ne rajoute plus rien : le pli peut se terminer';
       box.append(b);
     }
-    if (a.type === 'show') box.append(button(`Montrer ${cardName(a.card)} → ${seatName(a.to)}`, () => doAct(a.key)));
     if (a.type === 'swap_trump') box.append(button(`Échanger ${cardName(a.card)} contre l'atout`, () => doAct(a.key)));
   }
   // Rappel discret si le pli attend ma validation depuis longtemps (jamais de validation à ma place).
@@ -712,6 +711,8 @@ function renderHint() {
   else if (s === g.attacker && !g.table.length) {
     text = `À toi d'attaquer ${seatName(g.defender)} : pose une carte.`;
     hint.classList.add('urgent');
+  } else if (!g.table.length && attackersOf(g).includes(s)) {
+    text = `Tu attaques aussi ${seatName(g.defender)} : tu pourras rajouter dès que ${seatName(g.attacker)} aura posé.`;
   } else if (acts.some((a) => a.type === 'attack')) {
     const ranks = [...new Set(acts.filter((a) => a.type === 'attack').map((a) => rankOf(a.card)))];
     text = g.taking
@@ -728,7 +729,7 @@ function renderHint() {
     hint.classList.add('urgent');
   } else if (g.table.length && !g.taking && g.table.some((p) => !p.d)) text = `${seatName(g.defender)} défend…`;
   else if (g.table.length) text = g.taking ? `${seatName(g.defender)} prend…` : 'On attend les derniers rajouts…';
-  else text = `${seatName(g.attacker)} attaque ${seatName(g.defender)}…`;
+  else text = `${attackText(g)}…`;
   hint.textContent = text;
 }
 
@@ -768,11 +769,6 @@ function renderOver() {
   if (g.draw) {
     title = 'Égalité !';
     text = 'Les dernières mains se sont vidées ensemble : personne ne perd.';
-  } else if (g.teams) {
-    const lost = s !== null && g.teams[s] === g.loserTeam;
-    const names = r.seats.map((_, i) => i).filter((i) => g.teams[i] === g.loserTeam).map(seatName);
-    title = s === null ? `L'équipe de ${names.join(' et ')} perd` : lost ? 'Ton équipe a perdu…' : 'Ton équipe a gagné !';
-    text = `Durak : ${names.join(' et ')}.`;
   } else {
     title = g.loser === s ? 'Tu es le durak !' : `${seatName(g.loser)} est le durak !`;
     if (s !== null && g.loser !== s) text = 'Bien joué, tu t’en es sorti.';
@@ -801,7 +797,7 @@ function renderOver() {
     setTimeout(() => {
       if (S.overShown === true && S.game?.phase === 'over') $('#over').classList.remove('hidden');
     }, 900);
-    const lost = g.draw ? false : g.teams ? s !== null && g.teams[s] === g.loserTeam : g.loser === s;
+    const lost = !g.draw && g.loser === s;
     setTimeout(() => sound.play(lost ? 'lose' : 'win', 0.6), 600);
   } else if (S.overShown === true) $('#over').classList.remove('hidden');
 }
@@ -867,7 +863,7 @@ function animateAfter(prev, g) {
       }
       sound.play('place', 0.7);
     }
-    if (e.type === 'transfer' || e.type === 'show') banner(`${seatName(e.seat)} transfère l'attaque à ${seatName(e.to)} !`);
+    if (e.type === 'transfer') banner(`${seatName(e.seat)} transfère l'attaque à ${seatName(e.to)} !`);
     if (e.type === 'taking') banner(`${seatName(e.seat)} prend !`);
     if (e.type === 'trump_change') {
       banner(`${seatName(e.seat)} pioche la carte cachée : nouvel atout ${SUIT_SYMBOLS[suitOf(e.card)]} ${SUIT_NAMES[suitOf(e.card)]} !`);
