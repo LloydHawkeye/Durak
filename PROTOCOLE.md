@@ -38,8 +38,8 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`, ou `wss://xxx.t
 {
   "code": "K7QX2", "status": "lobby" | "playing" | "finished",
   "options": { "players": 4, "deck": 52, "transfer": true,
-               "throwIn": "neighbours", "firstBoutFive": false, "trumpExchange": false,
-               "twoTrumps": false, "nextStart": "left_of_fool" },
+               "throwIn": "neighbours", "firstBoutFive": false,
+               "twoTrumps": true, "nextStart": "left_of_fool" },
   "youAreHost": true, "yourSeat": 0,
   "publicUrl": "https://xxx.trycloudflare.com" | null, "lanUrls": ["http://192.168.1.20:3000"],
   "gamesPlayed": 2,
@@ -77,7 +77,7 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`, ou `wss://xxx.t
 }
 ```
 
-Événements : `deal {dealer, trump}` · `attack {seat, card}` · `beat {seat, card, index}` · `transfer {seat, card, to}` · `taking {seat}` · `pass {seat}` · `take {seat, count}` · `discard {seat, count}` · `draw {seat, count}` · `swap_trump {seat, card, got}` · `trump_change {seat, card}` · `out {seat}` · `over {loser, draw}`.
+Événements : `deal {dealer, trump}` · `attack {seat, card}` · `beat {seat, card, index}` · `transfer {seat, card, to}` · `taking {seat}` · `pass {seat}` · `take {seat, count}` · `discard {seat, count}` · `draw {seat, count}` · `trump_change {seat, card, same}` (same : la carte cachée est de la couleur de l'atout, qui ne change pas) · `out {seat}` · `over {loser, draw}`.
 
 ### `me` (privé)
 
@@ -90,8 +90,7 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`, ou `wss://xxx.t
     { "key": "beat|1|KD", "type": "beat", "card": "KD", "index": 1, "label": "Couvrir 9♥ avec Roi♦" },
     { "key": "transfer|9D", "type": "transfer", "card": "9D", "to": 1, "label": "Transférer à Ivan avec 9♦" },
     { "key": "take", "type": "take" },
-    { "key": "pass", "type": "pass", "label": "J'ai fini d'attaquer" },
-    { "key": "swap_trump", "type": "swap_trump", "card": "6D" }
+    { "key": "pass", "type": "pass", "label": "J'ai fini d'attaquer" }
   ]
 }
 ```

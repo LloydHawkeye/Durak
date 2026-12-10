@@ -39,10 +39,6 @@ export function botAction(g, seat, level = 'normal', rng = Math.random) {
   const talon = g.talon.length;
   const sloppy = level === 'easy' ? 0.3 : level === 'normal' ? 0.08 : 0;
 
-  // Échange du 6 d'atout : toujours bon à prendre.
-  const swap = byType('swap_trump')[0];
-  if (swap) return swap.key;
-
   // ---------------------------------------------------------------- défense
   if (seat === g.defender && g.table.length > 0 && !g.taking && unbeaten(g) > 0) {
     const plan = coverPlan(g, hand);

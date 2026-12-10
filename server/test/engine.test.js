@@ -34,7 +34,7 @@ test('couvrir : même couleur plus forte ou atout', () => {
 });
 
 test('distribution : 6 cartes, atout sous le talon, plus petit atout commence', () => {
-  const g = E.createGame({ players: 4, rng: rng(3), options: { deck: 36 } });
+  const g = E.createGame({ players: 4, rng: rng(3), options: { deck: 36, twoTrumps: false } });
   assert.equal(g.hands.every((h) => h.length === 6), true);
   assert.equal(g.talon.length, 36 - 24);
   assert.equal(g.talon[g.talon.length - 1], g.trumpCard);
@@ -61,7 +61,7 @@ test('rajouts : seulement les rangs présents, défense réussie → le défense
   ];
   const rest = ['6H', '6S', '6C', '6D', '8H', '9H', '10H', 'JH', 'QH', 'KH', 'AH', '8C', '9D', '10S', 'JS', 'JC', '10D', 'QC'];
   const deck = deckFor(hands, rest, 2);
-  const g = E.createGame({ players: 3, deck, dealer: 2, options: { deck: 36 } });
+  const g = E.createGame({ players: 3, deck, dealer: 2, options: { deck: 36, twoTrumps: false } });
   assert.equal(g.trumpCard, '6H');
   assert.equal(g.attacker, 1); // 7H, plus petit atout
   assert.equal(g.defender, 2);
@@ -155,22 +155,6 @@ test('pas de transfert quand l’option est retirée (Podkidnoy)', () => {
   }
 });
 
-test('échange du 6 d’atout', () => {
-  for (let seed = 1; seed < 500; seed++) {
-    const g = E.createGame({ players: 2, rng: rng(seed), options: { trumpExchange: true, deck: 36 } });
-    const six = '6' + g.trumpSuit;
-    const s = g.hands.findIndex((h) => h.includes(six));
-    if (s < 0 || g.trumpCard === six) continue;
-    const old = g.trumpCard;
-    E.applyAction(g, s, 'swap_trump');
-    assert.ok(g.hands[s].includes(old));
-    assert.equal(g.talon[g.talon.length - 1], six);
-    assert.equal(g.trumpCard, six);
-    return;
-  }
-  assert.fail('aucune donne trouvée');
-});
-
 /** Joue une partie complète entre bots. */
 function playOut(players, options, seed, level = 'normal') {
   const r = rng(seed);
@@ -204,10 +188,10 @@ test('parties complètes entre bots, toutes options', () => {
     [6, {}],
     [6, { deck: 36 }],
     [3, { transfer: false, throwIn: 'all' }],
-    [4, { firstBoutFive: true, trumpExchange: true }],
+    [4, { firstBoutFive: true, twoTrumps: false }],
     [5, { throwIn: 'all', twoTrumps: true }],
-    [2, { trumpExchange: true, twoTrumps: true }],
-    [4, { twoTrumps: true, trumpExchange: true, deck: 36 }],
+    [2, { twoTrumps: false }],
+    [4, { twoTrumps: false, deck: 36 }],
   ];
   for (const [n, opts] of configs) {
     let draws = 0;

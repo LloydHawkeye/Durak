@@ -7,7 +7,7 @@
 ##   --server=ws://hote:3000/ws    serveur à utiliser (un lien https://….trycloudflare.com marche aussi)
 ##   --name=Olga                   nom du joueur
 ##   --fresh-id                    nouvel identifiant (plusieurs fenêtres sur un même PC)
-##   --autotest [--players=4] [--shots=dossier] [--options=podkidnoy,all,deck36,twoTrumps,trumpExchange,firstBoutFive] [--join=CODE]
+##   --autotest [--players=4] [--shots=dossier] [--options=podkidnoy,all,deck36,oneTrump,firstBoutFive] [--take] [--join=CODE]
 ##                                 partie automatique de test, avec captures d'écran
 ##                                 (--join : rejoint une partie existante au lieu d'en créer une)
 extends Control
@@ -28,6 +28,9 @@ const FELT := Color("#1f6b45")
 const WOOD := Color("#5a3a22")
 const RED := Color("#c84b4b")
 const GREEN := Color("#2f8a4c")
+const BG := Color("#14201a")
+const PANEL_BG := Color(0.03, 0.1, 0.075, 0.86)
+const SIDE_BG := Color(0.03, 0.1, 0.075, 0.92)
 const SUIT_SYMBOLS := {"S": "♠", "H": "♥", "D": "♦", "C": "♣"}
 const SUIT_NAMES := {"S": "pique", "H": "cœur", "D": "carreau", "C": "trèfle"}
 const RANK_NAMES := {"J": "Valet", "Q": "Dame", "K": "Roi", "A": "As"}
@@ -47,8 +50,6 @@ const OPTION_FIELDS := [
 	{"key": "transfer", "label": "Transfert", "type": "check",
 		"help": "Avant d'avoir couvert quoi que ce soit, le défenseur qui a une carte du même rang que l'attaque la pose : l'attaque passe au joueur suivant, qui doit couvrir toutes les cartes (ou transférer à son tour). Décoché : on ne peut que couvrir ou prendre."},
 	{"key": "firstBoutFive", "label": "5 cartes au plus au premier pli", "type": "check"},
-	{"key": "trumpExchange", "label": "Échange du plus petit atout contre l'atout retourné", "type": "check",
-		"help": "Le 2 d'atout avec 52 cartes, le 6 avec 36, le 9 avec 24."},
 	{"key": "twoTrumps", "label": "Deux atouts", "type": "check",
 		"help": "Une carte cachée est glissée sous l'atout retourné. Celui qui la pioche (la toute dernière du talon) la montre : sa couleur devient le nouvel atout."},
 	{"key": "nextStart", "label": "Parties suivantes : qui attaque", "type": "select", "values": [["left_of_fool", "Le voisin de gauche du durak"], ["fool_attacked", "On attaque le durak"], ["lowest_trump", "Le plus petit atout"]]},
@@ -64,6 +65,9 @@ var game: Dictionary = {}
 var me: Dictionary = {}
 var pending_msg: Dictionary = {}
 var muted := false
+var volume := 0.7 # volume général (0 à 1), 70 % par défaut
+var fullscreen := false
+var server_pid := -1 # serveur Node lancé par le jeu (jeu en local)
 
 # --- état de l'interface
 var screen := ""
@@ -86,6 +90,7 @@ var shots_dir := ""
 var shots_taken := {}
 var auto_started := false
 var auto_timer := 0.0
+var auto_take := false # --take : le testeur prend tout (pour voir une très grosse main)
 
 # --- noeuds
 var screens := {}
@@ -123,9 +128,17 @@ var over_text: Label
 var over_scores: VBoxContainer
 var over_buttons: HBoxContainer
 var rules_overlay: Control
+var credits_overlay: Control
 var toast_panel: PanelContainer
 var toast_label: Label
-var sound_btn: Button
+var pause_overlay: Control
+var pause_title: Label
+var pause_quit_btn: Button
+var options_overlay: Control
+var opt_volume: HSlider
+var opt_volume_label: Label
+var opt_mute: CheckBox
+var opt_full: CheckBox
 var pass_btn: Button
 
 
@@ -134,6 +147,9 @@ func _ready() -> void:
 	_parse_args()
 	theme = _make_theme()
 	_load_sounds()
+	_apply_audio()
+	if fullscreen and not autotest:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	_build_ui()
 	Net.connected.connect(_on_connected)
 	Net.disconnected.connect(_on_disconnected)
@@ -141,6 +157,8 @@ func _ready() -> void:
 	_show_screen("home")
 	Net.connect_to(server_url)
 	_render_conn()
+	# Personne ne répond à l'adresse locale : le jeu lance lui-même le serveur.
+	get_tree().create_timer(1.2).timeout.connect(_boot_server_check)
 	if autotest:
 		get_tree().create_timer(300.0).timeout.connect(func(): _autotest_finish(1, "délai dépassé"))
 		if shots_dir != "":
@@ -168,6 +186,8 @@ func _parse_args() -> void:
 			auto_options = a.substr(10)
 		elif a.begins_with("--join="):
 			auto_join = a.substr(7).to_upper()
+		elif a == "--take":
+			auto_take = true
 		elif a.begins_with("--shots="):
 			shots_dir = a.substr(8)
 
@@ -179,6 +199,8 @@ func _load_config() -> void:
 		player_name = cfg.get_value("player", "name", "")
 		server_url = cfg.get_value("net", "server", DEFAULT_SERVER)
 		muted = cfg.get_value("audio", "muted", false)
+		volume = clampf(float(cfg.get_value("audio", "volume", 0.7)), 0.0, 1.0)
+		fullscreen = bool(cfg.get_value("video", "fullscreen", false))
 
 
 func _save_config() -> void:
@@ -189,6 +211,8 @@ func _save_config() -> void:
 	cfg.set_value("player", "name", player_name)
 	cfg.set_value("net", "server", server_url)
 	cfg.set_value("audio", "muted", muted)
+	cfg.set_value("audio", "volume", volume)
+	cfg.set_value("video", "fullscreen", fullscreen)
 	cfg.save(CONFIG_PATH)
 
 
@@ -221,22 +245,23 @@ func _normalize_server(text: String) -> Array:
 func _make_theme() -> Theme:
 	var t := Theme.new()
 	t.default_font_size = 16
-	var panel := _sb(Color(0.03, 0.1, 0.075, 0.86), 14, Color(1, 1, 1, 0.1), 1)
+	var pc := _flat(PANEL_BG, BG)
+	var panel := _sb(PANEL_BG, 14, Color(1, 1, 1, 0.1), 1, BG)
 	panel.set_content_margin_all(14)
 	t.set_stylebox("panel", "PanelContainer", panel)
-	var bn := _sb(Color(1, 1, 1, 0.08), 10, Color(1, 1, 1, 0.12), 1)
+	var bn := _sb(Color(1, 1, 1, 0.08), 10, Color(1, 1, 1, 0.12), 1, pc)
 	bn.content_margin_left = 14
 	bn.content_margin_right = 14
 	bn.content_margin_top = 7
 	bn.content_margin_bottom = 7
 	var bh := bn.duplicate() as StyleBoxFlat
-	bh.bg_color = Color(1, 1, 1, 0.16)
+	bh.bg_color = _flat(Color(1, 1, 1, 0.16), pc)
 	var bp := bn.duplicate() as StyleBoxFlat
-	bp.bg_color = Color(1, 1, 1, 0.24)
+	bp.bg_color = _flat(Color(1, 1, 1, 0.24), pc)
 	var bd := bn.duplicate() as StyleBoxFlat
-	bd.bg_color = Color(1, 1, 1, 0.03)
+	bd.bg_color = _flat(Color(1, 1, 1, 0.03), pc)
 	var bph := bp.duplicate() as StyleBoxFlat
-	bph.bg_color = Color(1, 1, 1, 0.3)
+	bph.bg_color = _flat(Color(1, 1, 1, 0.3), pc)
 	# Tous les états sont définis : sinon Godot prend ceux du thème par défaut.
 	for type in ["Button", "OptionButton"]:
 		t.set_stylebox("normal", type, bn)
@@ -266,22 +291,22 @@ func _make_theme() -> Theme:
 	t.set_icon("unchecked", "CheckBox", _svg_icon(CHECK_OFF, 1.0))
 	t.set_icon("checked_disabled", "CheckBox", _svg_icon(CHECK_ON, 0.45))
 	t.set_icon("unchecked_disabled", "CheckBox", _svg_icon(CHECK_OFF, 0.45))
-	var pm := _sb(Color("#0d261c"), 10, Color(1, 1, 1, 0.16), 1)
+	var pm := _sb(Color("#0d261c"), 10, Color(1, 1, 1, 0.16), 1, Color("#0d261c"))
 	pm.set_content_margin_all(6)
 	t.set_stylebox("panel", "PopupMenu", pm)
 	t.set_stylebox("hover", "PopupMenu", _sb(Color(1, 1, 1, 0.14), 6))
 	t.set_color("font_color", "PopupMenu", TEXT)
 	t.set_color("font_hover_color", "PopupMenu", Color.WHITE)
-	var tip := _sb(Color("#0d261c"), 8, Color(1, 1, 1, 0.2), 1)
+	var tip := _sb(Color("#0d261c"), 8, Color(1, 1, 1, 0.2), 1, Color("#0d261c"))
 	tip.set_content_margin_all(8)
 	t.set_stylebox("panel", "TooltipPanel", tip)
 	t.set_color("font_color", "TooltipLabel", TEXT)
-	var le := _sb(Color(0, 0, 0, 0.3), 10, Color(1, 1, 1, 0.14), 1)
+	var le := _sb(Color(0, 0, 0, 0.3), 10, Color(1, 1, 1, 0.14), 1, pc)
 	le.set_content_margin_all(9)
 	var lf := le.duplicate() as StyleBoxFlat
 	lf.border_color = GOLD
 	var lr := le.duplicate() as StyleBoxFlat
-	lr.bg_color = Color(0, 0, 0, 0.18)
+	lr.bg_color = _flat(Color(0, 0, 0, 0.18), pc)
 	t.set_stylebox("normal", "LineEdit", le)
 	t.set_stylebox("focus", "LineEdit", lf)
 	t.set_stylebox("read_only", "LineEdit", lr)
@@ -303,14 +328,22 @@ func _svg_icon(svg: String, alpha: float) -> Texture2D:
 	return ImageTexture.create_from_image(img)
 
 
-func _sb(bg: Color, radius: int, border := Color(0, 0, 0, 0), bw := 0) -> StyleBoxFlat:
+## Couleur pleine équivalente à `c` (semi-transparente) posée sur `base`.
+static func _flat(c: Color, base: Color) -> Color:
+	var b := Color(base.r, base.g, base.b)
+	return b.lerp(Color(c.r, c.g, c.b), c.a)
+
+
+## Cadre arrondi. Avec `base` (la couleur du fond derrière), le fond et le bord sont rendus en
+## couleurs pleines : un fond et un bord semi-transparents laissent un liseré crénelé dans Godot.
+func _sb(bg: Color, radius: int, border := Color(0, 0, 0, 0), bw := 0, base := Color(0, 0, 0, 0)) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
+	sb.bg_color = _flat(bg, base) if base.a > 0.0 else bg
 	sb.set_corner_radius_all(radius)
 	sb.anti_aliasing = true
-	if bw > 0:
+	if bw > 0 and border.a > 0.0:
 		sb.set_border_width_all(bw)
-		sb.border_color = border
+		sb.border_color = _flat(border, base) if base.a > 0.0 else border
 	return sb
 
 
@@ -364,7 +397,9 @@ func _build_ui() -> void:
 	_build_home()
 	_build_lobby()
 	_build_game()
+	_build_pause()
 	_build_rules()
+	_build_options()
 	toast_panel = PanelContainer.new()
 	toast_panel.visible = false
 	toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -432,9 +467,12 @@ func _build_home() -> void:
 	conn_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(conn_label)
 	var links := HBoxContainer.new()
+	links.add_theme_constant_override("separation", 8)
 	links.add_child(_button("Les règles", func(): rules_overlay.visible = true))
+	links.add_child(_button("Options", _open_options))
+	links.add_child(_button("Crédits", func(): credits_overlay.visible = true))
 	links.add_child(_spacer())
-	links.add_child(_button("Quitter le jeu", func(): get_tree().quit()))
+	links.add_child(_button("Quitter le jeu", _quit))
 	v.add_child(links)
 
 
@@ -461,7 +499,7 @@ func _build_lobby() -> void:
 	lobby_code = _label("", 26, Color.WHITE)
 	head.add_child(lobby_code)
 	head.add_child(_spacer())
-	head.add_child(_button("Quitter", func(): _send({"t": "leave"})))
+	head.add_child(_button("Menu", _open_pause))
 	v1.add_child(head)
 	var share := HBoxContainer.new()
 	share.add_child(_label("Lien à envoyer :", 14, MUTED))
@@ -568,10 +606,9 @@ func _build_game() -> void:
 	game_info = _label("", 14, MUTED)
 	top.add_child(game_info)
 	top.add_child(_spacer())
-	sound_btn = _button("Son : oui", _toggle_sound)
-	top.add_child(sound_btn)
-	top.add_child(_button("Règles", func(): rules_overlay.visible = true))
-	top.add_child(_button("Quitter", _on_quit_game))
+	var menu_btn := _button("Menu", _open_pause)
+	menu_btn.tooltip_text = "Menu (Échap) : options, règles, crédits, quitter"
+	top.add_child(menu_btn)
 	# Tapis
 	var fm := MarginContainer.new()
 	fm.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -609,7 +646,7 @@ func _build_game() -> void:
 		felt.add_child(l)
 	banner = PanelContainer.new()
 	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var bs := _sb(Color(0.04, 0.08, 0.06, 0.88), 12, GOLD, 1)
+	var bs := _sb(Color(0.04, 0.08, 0.06, 0.88), 12, GOLD, 1, FELT)
 	bs.set_content_margin_all(12)
 	banner.add_theme_stylebox_override("panel", bs)
 	banner_label = _label("", 18)
@@ -639,23 +676,29 @@ func _build_game() -> void:
 	mz.add_child(hand_area)
 	# Panneau de droite
 	var side := PanelContainer.new()
-	var ss := _sb(Color(0.03, 0.1, 0.075, 0.92), 0)
+	var ss := _sb(SIDE_BG, 0)
 	ss.set_content_margin_all(12)
 	side.add_theme_stylebox_override("panel", ss)
 	side.custom_minimum_size = Vector2(300, 0)
 	h.add_child(side)
 	var sv := VBoxContainer.new()
-	sv.add_theme_constant_override("separation", 6)
+	sv.add_theme_constant_override("separation", 8)
 	side.add_child(sv)
-	sv.add_child(_label("Joueurs", 17, GOLD))
+	sv.add_child(_side_title("Joueurs", "cartes en main"))
 	side_players = VBoxContainer.new()
+	side_players.add_theme_constant_override("separation", 4)
 	sv.add_child(side_players)
-	sv.add_child(_label("Journal", 17, GOLD))
+	sv.add_child(_side_title("Déroulement", "les derniers coups"))
 	log_text = _rich()
-	log_text.size_flags_stretch_ratio = 1.3
+	log_text.add_theme_font_size_override("normal_font_size", 13)
+	log_text.add_theme_font_size_override("bold_font_size", 13)
+	log_text.add_theme_font_size_override("italics_font_size", 13)
+	log_text.add_theme_constant_override("line_separation", 3)
 	sv.add_child(log_text)
-	sv.add_child(_label("Discussion", 17, GOLD))
+	sv.add_child(_side_title("Discussion", ""))
 	game_chat = _rich()
+	game_chat.size_flags_vertical = Control.SIZE_FILL
+	game_chat.custom_minimum_size = Vector2(0, 110)
 	sv.add_child(game_chat)
 	sv.add_child(_chat_row())
 	# Fin de partie
@@ -688,6 +731,22 @@ func _build_game() -> void:
 	ov.add_child(over_buttons)
 
 
+func _side_title(text: String, sub: String) -> Control:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	var h := HBoxContainer.new()
+	h.add_child(_label(text, 16, GOLD))
+	h.add_child(_spacer())
+	if sub != "":
+		h.add_child(_label(sub, 12, MUTED))
+	v.add_child(h)
+	var line := ColorRect.new()
+	line.color = Color(GOLD, 0.35)
+	line.custom_minimum_size = Vector2(0, 1)
+	v.add_child(line)
+	return v
+
+
 func _on_felt_resized() -> void:
 	if screen == "game" and not game.is_empty():
 		_render_felt()
@@ -699,38 +758,184 @@ func _on_hand_resized() -> void:
 
 
 func _build_rules() -> void:
-	rules_overlay = ColorRect.new()
-	(rules_overlay as ColorRect).color = Color(0, 0, 0, 0.6)
-	rules_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	rules_overlay.visible = false
-	rules_overlay.gui_input.connect(func(e):
-		if e is InputEventMouseButton and e.pressed:
-			rules_overlay.visible = false)
-	add_child(rules_overlay)
+	rules_overlay = _text_overlay("Règles du Durak", RULES_TEXT)
+	credits_overlay = _text_overlay("Crédits", CREDITS_TEXT)
+
+
+## Fond sombre plein écran avec un panneau centré. Un clic à côté du panneau le ferme.
+func _modal(width: float) -> Array:
+	var o := ColorRect.new()
+	o.color = Color(0, 0, 0, 0.6)
+	o.set_anchors_preset(Control.PRESET_FULL_RECT)
+	o.visible = false
+	add_child(o)
 	var c := CenterContainer.new()
 	c.set_anchors_preset(Control.PRESET_FULL_RECT)
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rules_overlay.add_child(c)
+	o.add_child(c)
 	var p := PanelContainer.new()
-	p.custom_minimum_size = Vector2(680, 560)
+	p.custom_minimum_size = Vector2(width, 0)
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	c.add_child(p)
+	o.gui_input.connect(func(e: InputEvent):
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and not p.get_global_rect().has_point(e.global_position):
+			o.visible = false)
 	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	p.add_child(v)
+	return [o, v]
+
+
+func _menu_button(text: String, cb: Callable, primary := false) -> Button:
+	var b := _button(text, cb)
+	b.custom_minimum_size = Vector2(0, 44)
+	b.add_theme_font_size_override("font_size", 17)
+	if primary:
+		_style_button(b, GOLD)
+	return b
+
+
+func _build_pause() -> void:
+	var m := _modal(360)
+	pause_overlay = m[0]
+	var v: VBoxContainer = m[1]
+	pause_title = _label("Menu", 26, GOLD)
+	pause_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(pause_title)
+	var note := _label("La partie continue pendant que le menu est ouvert.", 13, MUTED)
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(note)
+	v.add_child(_menu_button("Continuer", func(): pause_overlay.visible = false, true))
+	v.add_child(_menu_button("Options", _open_options))
+	v.add_child(_menu_button("Règles", func(): rules_overlay.visible = true))
+	v.add_child(_menu_button("Crédits", func(): credits_overlay.visible = true))
+	pause_quit_btn = _menu_button("Menu principal", _back_to_home)
+	v.add_child(pause_quit_btn)
+	v.add_child(_menu_button("Quitter le jeu", _quit))
+
+
+func _open_pause() -> void:
+	pause_title.text = "Partie en cours" if screen == "game" else "Salon"
+	pause_quit_btn.text = "Quitter la partie (menu principal)" if screen == "game" else "Quitter le salon (menu principal)"
+	pause_overlay.visible = true
+	pause_overlay.move_to_front()
+	for o in [rules_overlay, credits_overlay, options_overlay]:
+		o.move_to_front()
+	toast_panel.move_to_front()
+
+
+func _back_to_home() -> void:
+	pause_overlay.visible = false
+	_send({"t": "leave"})
+
+
+func _build_options() -> void:
+	var m := _modal(460)
+	options_overlay = m[0]
+	var v: VBoxContainer = m[1]
+	var head := HBoxContainer.new()
+	head.add_child(_label("Options", 26, GOLD))
+	head.add_child(_spacer())
+	head.add_child(_button("Fermer", func(): options_overlay.visible = false))
+	v.add_child(head)
+	var vr := HBoxContainer.new()
+	vr.add_theme_constant_override("separation", 12)
+	vr.add_child(_label("Volume", 16))
+	opt_volume = HSlider.new()
+	opt_volume.min_value = 0
+	opt_volume.max_value = 100
+	opt_volume.step = 5
+	opt_volume.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	opt_volume.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	vr.add_child(opt_volume)
+	opt_volume_label = _label("70 %", 16, GOLD_LIGHT)
+	opt_volume_label.custom_minimum_size = Vector2(54, 0)
+	opt_volume_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	vr.add_child(opt_volume_label)
+	v.add_child(vr)
+	opt_volume.value_changed.connect(_on_volume_changed)
+	opt_volume.drag_ended.connect(func(_c): _play("place", 0.7))
+	opt_mute = CheckBox.new()
+	opt_mute.text = "Couper le son"
+	opt_mute.toggled.connect(func(on: bool):
+		muted = on
+		_apply_audio()
+		_save_config())
+	v.add_child(opt_mute)
+	opt_full = CheckBox.new()
+	opt_full.text = "Plein écran"
+	opt_full.toggled.connect(func(on: bool):
+		fullscreen = on
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED)
+		_save_config())
+	v.add_child(opt_full)
+	var hint := _label("Échap ouvre le menu pendant une partie.", 13, MUTED)
+	v.add_child(hint)
+
+
+func _open_options() -> void:
+	opt_volume.set_value_no_signal(roundf(volume * 100.0))
+	opt_volume_label.text = "%d %%" % int(roundf(volume * 100.0))
+	opt_mute.set_pressed_no_signal(muted)
+	opt_full.set_pressed_no_signal(DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN)
+	options_overlay.visible = true
+	options_overlay.move_to_front()
+	toast_panel.move_to_front()
+
+
+func _on_volume_changed(v: float) -> void:
+	volume = v / 100.0
+	opt_volume_label.text = "%d %%" % int(v)
+	if volume > 0.0 and muted:
+		muted = false
+		opt_mute.set_pressed_no_signal(false)
+	_apply_audio()
+	_save_config()
+
+
+## Fenêtre de texte par-dessus l'écran. La molette fait défiler ; seul un clic à côté du
+## panneau, « Fermer » ou Échap la ferment.
+func _text_overlay(title: String, text: String) -> Control:
+	var o := ColorRect.new()
+	o.color = Color(0, 0, 0, 0.6)
+	o.set_anchors_preset(Control.PRESET_FULL_RECT)
+	o.visible = false
+	add_child(o)
+	var c := CenterContainer.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	o.add_child(c)
+	var p := PanelContainer.new()
+	p.custom_minimum_size = Vector2(700, 580)
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	c.add_child(p)
+	o.gui_input.connect(func(e: InputEvent):
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and not p.get_global_rect().has_point(e.global_position):
+			o.visible = false)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
 	p.add_child(v)
 	var head := HBoxContainer.new()
-	head.add_child(_label("Règles du Durak", 26, GOLD))
+	head.add_child(_label(title, 26, GOLD))
 	head.add_child(_spacer())
-	head.add_child(_button("Fermer", func(): rules_overlay.visible = false))
+	head.add_child(_button("Fermer", func(): o.visible = false))
 	v.add_child(head)
 	var r := _rich()
+	r.scroll_following = false
 	r.add_theme_font_size_override("normal_font_size", 16)
 	r.add_theme_font_size_override("bold_font_size", 16)
-	r.text = RULES_TEXT
+	r.text = text
+	r.meta_clicked.connect(func(m): OS.shell_open(str(m)))
 	v.add_child(r)
+	return o
 
 
 const RULES_TEXT := """[b]But :[/b] se débarrasser de toutes ses cartes. Le dernier à en garder est le [b]durak[/b] (le fou).
 
-[b]Couvrir :[/b] une carte se couvre par une plus forte de la même couleur, ou par n'importe quel [b]atout[/b]. Un atout ne se couvre que par un atout plus fort. L'atout est la couleur de la carte retournée sous le talon.
+[b]Ordre des cartes[/b], de la plus faible à la plus forte : 2, 3, 4, 5, 6, 7, 8, 9, 10, Valet, Dame, Roi, [b]As[/b]. L'As est toujours la plus forte (il ne vaut jamais 1). Avec 36 cartes, le paquet commence au 6 ; avec 24 cartes, au 9.
+
+[b]Couvrir :[/b] une carte se couvre par une plus forte de la même couleur, ou par n'importe quel [b]atout[/b] (même un petit atout bat un As d'une autre couleur). Un atout ne se couvre que par un atout plus fort. L'atout est la couleur de la carte retournée sous le talon.
 
 [b]Le pli :[/b] l'attaquant pose une carte. Le défenseur (son voisin de gauche) doit la couvrir. Ses [b]deux voisins[/b] sont les attaquants : celui de droite ouvre, puis tous deux peuvent [b]rajouter[/b] des cartes d'un rang déjà sur la table (6 au plus, et jamais plus que le défenseur n'a de cartes). Quand ils ont fini, ils le disent (« J'ai fini d'attaquer »).
 • [b]Tout est couvert[/b] et personne ne rajoute : les cartes sont défaussées, le défenseur attaque à son tour.
@@ -740,9 +945,23 @@ Après chaque pli, chacun recomplète à 6 cartes (le défenseur en dernier). Ta
 
 [b]Transfert :[/b] tant que rien n'est couvert, le défenseur qui a une carte [b]du même rang[/b] que l'attaque peut la poser : l'attaque passe au joueur suivant, qui doit couvrir toutes les cartes (ou transférer à son tour).
 
-[b]Deux atouts[/b] (option) : une carte cachée est glissée sous l'atout retourné ; quand elle est piochée, sa couleur devient le nouvel atout.
+[b]Deux atouts[/b] (par défaut) : une carte cachée est glissée sous l'atout retourné. L'atout retourné est pioché en avant-dernier ; celui qui pioche la carte cachée, la toute dernière, la montre : sa couleur devient le nouvel atout jusqu'à la fin de la partie.
 
 [color=#eef5ef99]Comment jouer : clique une carte pour attaquer ou rajouter. En défense, clique la carte qui couvre ; si elle peut couvrir plusieurs cartes, clique ensuite la carte à couvrir. « J'ai fini d'attaquer » dit que tu ne rajoutes plus rien : le pli ne se termine jamais sans ta validation. Échap ou un nouveau clic sur la carte annule le choix.[/color]"""
+
+
+const CREDITS_TEXT := """[b]Durak entre amis[/b]
+Programmation : LloydHawkeye, avec l'aide de Claude (Anthropic).
+
+[b]Cartes[/b] : « Vector Playing Cards » de Byron Knoll, domaine public, version maintenue par notpeter ([url=https://github.com/notpeter/Vector-Playing-Cards]github.com/notpeter/Vector-Playing-Cards[/url]). Le dos des cartes est propre au jeu.
+
+[b]Sons[/b] : Kenney ([url=https://kenney.nl]kenney.nl[/url]), packs « Casino Audio », « Interface Sounds » et « Music Jingles », licence CC0.
+
+[b]Moteur[/b] : Godot Engine ([url=https://godotengine.org]godotengine.org[/url]), licence MIT.
+
+[b]Serveur[/b] : Node.js et la bibliothèque ws (licence MIT). Pour jouer à distance : tunnel Cloudflare (cloudflared, licence Apache 2.0).
+
+[b]Règles[/b] : rassemblées d'après Pagat (John McLeod), Wikipédia (français et russe), Board Game Arena, Regles.com et d'autres sources (détail dans REGLES.md)."""
 
 
 func _show_screen(name: String) -> void:
@@ -772,8 +991,8 @@ func _load_sounds() -> void:
 			sounds[n] = load(path)
 
 
-func _play(name: String, volume := 0.7) -> void:
-	if muted or autotest:
+func _play(name: String, level := 0.7) -> void:
+	if autotest:
 		return
 	if name == "place":
 		name = "place%d" % (1 + randi() % 3)
@@ -781,29 +1000,99 @@ func _play(name: String, volume := 0.7) -> void:
 		return
 	var p := AudioStreamPlayer.new()
 	p.stream = sounds[name]
-	p.volume_db = linear_to_db(volume)
+	p.volume_db = linear_to_db(level)
 	add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
 
 
-func _toggle_sound() -> void:
-	muted = not muted
-	sound_btn.text = "Son : non" if muted else "Son : oui"
-	_save_config()
+## Le volume et la coupure du son passent par le bus principal : ils s'appliquent tout de suite,
+## y compris aux sons déjà en train de jouer.
+func _apply_audio() -> void:
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, 0.0001)))
+	AudioServer.set_bus_mute(0, muted or volume <= 0.001)
 
 
 # ============================================================================ réseau
+func _is_local_url(u: String) -> bool:
+	return u.find("://localhost") >= 0 or u.find("://127.0.0.1") >= 0
+
+
+func _boot_server_check() -> void:
+	if not Net.is_open() and not autotest:
+		_start_local_server()
+
+
+## Dossier `server` du projet : à côté du dossier `godot` (éditeur) ou de l'exécutable.
+func _server_dir() -> String:
+	var exe_dir := OS.get_executable_path().get_base_dir()
+	for d in [ProjectSettings.globalize_path("res://").path_join("../server"), exe_dir.path_join("server"), exe_dir.path_join("../server")]:
+		var dir: String = str(d).simplify_path()
+		if FileAccess.file_exists(dir.path_join("src/server.js")):
+			return dir
+	return ""
+
+
+## Lance le serveur Node du jeu en arrière-plan (sans fenêtre). Il s'arrête quand on quitte le jeu.
+func _start_local_server() -> bool:
+	if server_pid > 0 and OS.is_process_running(server_pid):
+		return true
+	if not _is_local_url(server_url):
+		return false
+	var dir := _server_dir()
+	if dir == "":
+		conn_label.text = "Serveur introuvable : lance jouer-en-local.bat, ou colle le lien reçu d'un ami."
+		return false
+	if not DirAccess.dir_exists_absolute(dir.path_join("node_modules/ws")):
+		conn_label.text = "Le serveur n'est pas encore installé : lance une fois jouer-en-local.bat."
+		return false
+	var m := RegEx.create_from_string(":(\\d+)/").search(server_url)
+	OS.set_environment("PORT", m.get_string(1) if m else "3000")
+	server_pid = OS.create_process("node", [dir.path_join("src/server.js")])
+	if server_pid <= 0:
+		server_pid = -1
+		conn_label.text = "Node.js est introuvable : installe-le depuis nodejs.org, ou colle le lien reçu d'un ami."
+		return false
+	_render_conn()
+	get_tree().create_timer(0.8).timeout.connect(_reconnect_if_closed)
+	return true
+
+
+func _reconnect_if_closed() -> void:
+	if not Net.is_open():
+		Net.connect_to(server_url)
+
+
+func _stop_local_server() -> void:
+	if server_pid > 0:
+		OS.kill(server_pid)
+		server_pid = -1
+
+
+func _quit() -> void:
+	_stop_local_server()
+	get_tree().quit()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
+		_stop_local_server()
+
+
 func _send(msg: Dictionary) -> void:
 	if not Net.send_msg(msg):
 		_toast("Pas connecté au serveur.")
 
 
 func _render_conn() -> void:
-	if Net.is_open():
+	if Net.is_open() and server_pid > 0:
+		conn_label.text = "Serveur local lancé par le jeu (il s'arrête quand tu quittes). Pour jouer avec des amis à distance : jouer-en-ligne.bat."
+	elif Net.is_open():
 		conn_label.text = "Connecté à %s" % Net.url
+	elif server_pid > 0:
+		conn_label.text = "Démarrage du serveur local…"
 	else:
-		conn_label.text = "Connexion à %s…  (lance le serveur : jouer-en-local.bat, ou colle le lien reçu)" % Net.url
+		conn_label.text = "Connexion à %s…" % Net.url
 
 
 func _on_connected() -> void:
@@ -851,6 +1140,8 @@ func _request(msg: Dictionary) -> void:
 	# Si l'adresse du serveur vient de changer, le message part dès que la connexion est prête.
 	if _apply_server_field() or not Net.is_open():
 		pending_msg = msg
+		if not Net.is_open() and _is_local_url(server_url):
+			_start_local_server()
 		_toast("Connexion au serveur…")
 	else:
 		_send(msg)
@@ -896,7 +1187,9 @@ func _on_message(msg: Dictionary) -> void:
 							opts["throwIn"] = "all"
 						elif o == "deck36":
 							opts["deck"] = 36
-						elif o in ["firstBoutFive", "trumpExchange", "twoTrumps"]:
+						elif o == "oneTrump":
+							opts["twoTrumps"] = false
+						elif o == "firstBoutFive":
 							opts[o] = true
 				Net.send_msg({"t": "create", "name": player_name, "options": opts})
 		"state":
@@ -987,7 +1280,7 @@ func _render_lobby() -> void:
 	for i in seats.size():
 		var st: Dictionary = seats[i]
 		var row := PanelContainer.new()
-		var rs := _sb(Color(1, 1, 1, 0.06), 10, GOLD if st.get("isYou", false) else Color(1, 1, 1, 0.1), 2 if st.get("isYou", false) else 1)
+		var rs := _sb(Color(1, 1, 1, 0.06), 10, GOLD if st.get("isYou", false) else Color(1, 1, 1, 0.1), 2 if st.get("isYou", false) else 1, _flat(PANEL_BG, BG))
 		rs.set_content_margin_all(6)
 		row.add_theme_stylebox_override("panel", rs)
 		var h := HBoxContainer.new()
@@ -1168,7 +1461,7 @@ func _nameplate(s: int) -> Control:
 	var p := PanelContainer.new()
 	var acting: bool = str(g.phase) == "play" and s in _ints(g.pending)
 	var border: Color = GOLD if acting else Color(0, 0, 0, 0)
-	var st := _sb(Color(0.04, 0.08, 0.06, 0.82), 14, border, 2)
+	var st := _sb(Color(0.04, 0.08, 0.06, 0.82), 14, border, 2, FELT)
 	st.content_margin_left = 10
 	st.content_margin_right = 10
 	st.content_margin_top = 3
@@ -1190,15 +1483,20 @@ func _nameplate(s: int) -> Control:
 		h.add_child(_label("absent · pilote auto" if info.get("autopilot", false) else "absent", 12, Color("#ff9a9a")))
 	var role := _role(s)
 	if role.size():
-		var rp := PanelContainer.new()
-		var rs := _sb(role[1], 8)
-		rs.content_margin_left = 6
-		rs.content_margin_right = 6
-		rp.add_theme_stylebox_override("panel", rs)
-		var rl := _label(str(role[0]).to_upper(), 11, Color.WHITE if role[0] == "durak" else Color("#1d1408"))
-		rp.add_child(rl)
-		h.add_child(rp)
+		h.add_child(_badge(str(role[0]), role[1]))
 	return p
+
+
+func _badge(text: String, col: Color) -> Control:
+	var rp := PanelContainer.new()
+	var rs := _sb(col, 8)
+	rs.content_margin_left = 6
+	rs.content_margin_right = 6
+	rp.add_theme_stylebox_override("panel", rs)
+	rp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rp.add_child(_label(text.to_upper(), 11, Color.WHITE if text == "durak" else Color("#1d1408")))
+	return rp
 
 
 func _new_card(c: String, w: float, interactive := false) -> CardView:
@@ -1217,7 +1515,6 @@ func _render_game() -> void:
 	if g.options.get("twoTrumps", false):
 		parts.append("deux atouts")
 	game_info.text = " · ".join(parts)
-	sound_btn.text = "Son : non" if muted else "Son : oui"
 	_render_felt()
 	_render_hand()
 	_render_side()
@@ -1296,7 +1593,7 @@ func _render_felt() -> void:
 		center_layer.add_child(bc)
 	if backs == 0:
 		var empty := Panel.new()
-		var es := _sb(Color(0, 0, 0, 0.12), 8, Color(1, 1, 1, 0.25), 2)
+		var es := _sb(Color(0, 0, 0, 0.12), 8, Color(1, 1, 1, 0.25), 2, FELT)
 		empty.add_theme_stylebox_override("panel", es)
 		empty.position = Vector2(deck_x, cy - th / 2)
 		empty.size = Vector2(TW, th)
@@ -1387,7 +1684,7 @@ func _render_trump_zone(g: Dictionary, H: float) -> float:
 	var suit := str(tr.suit)
 	var cw := TW * 0.75
 	var box := PanelContainer.new()
-	var bs := _sb(Color(0, 0, 0, 0.22), 12, Color(GOLD, 0.55), 1)
+	var bs := _sb(Color(0, 0, 0, 0.22), 12, Color(GOLD, 0.55), 1, FELT)
 	bs.set_content_margin_all(8)
 	box.add_theme_stylebox_override("panel", bs)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1427,10 +1724,10 @@ func _transfer_slot(act: Dictionary) -> Control:
 	b.text = "Transférer\nà %s" % _seat_name(int(act.to))
 	b.custom_minimum_size = Vector2(TW, TW * RATIO)
 	b.size = b.custom_minimum_size
-	var st := _sb(Color(0, 0, 0, 0.25), 8, GOLD, 3)
+	var st := _sb(Color(0, 0, 0, 0.25), 8, GOLD, 3, FELT)
 	b.add_theme_stylebox_override("normal", st)
 	var sh := st.duplicate() as StyleBoxFlat
-	sh.bg_color = Color(GOLD, 0.25)
+	sh.bg_color = _flat(Color(GOLD, 0.25), FELT)
 	b.add_theme_stylebox_override("hover", sh)
 	b.add_theme_font_size_override("font_size", 13)
 	b.pressed.connect(func(): _do_act(str(act.key)))
@@ -1460,15 +1757,26 @@ func _render_hand() -> void:
 			any_card_act = true
 	var n := hand.size()
 	var W := hand_area.size.x
-	var step := CW + 6.0
-	if n > 1:
-		step = minf(CW + 6.0, (W - 40 - CW) / (n - 1))
-	var total := CW + step * (n - 1)
-	var x := (W - total) / 2
-	for i in n:
-		var c: String = hand[i]
-		var cv := _new_card(c, CW, true)
-		cv.position = Vector2(x + i * step, 24)
+	# Grosse main : deux rangées de cartes plus petites, qui se chevauchent (les coins restent lisibles).
+	var two_rows := n > 14
+	var cw := CW * 0.8 if two_rows else CW
+	var half := ceili(n / 2.0)
+	var rows: Array = [hand.slice(0, half), hand.slice(half)] if two_rows else [hand]
+	var placed := []
+	for ri in rows.size():
+		var row: Array = rows[ri]
+		var m := row.size()
+		var step := cw + 6.0
+		if m > 1:
+			step = minf(cw + 6.0, (W - 40 - cw) / (m - 1))
+		var x := (W - (cw + step * (m - 1))) / 2
+		var y := (2.0 + ri * 52.0) if two_rows else 24.0
+		for i in m:
+			placed.append([row[i], Vector2(x + i * step, y)])
+	for pl in placed:
+		var c: String = pl[0]
+		var cv := _new_card(c, cw, true)
+		cv.position = pl[1]
 		var ca := _card_actions(c)
 		cv.playable = ca.size() > 0
 		cv.dimmed = any_card_act and ca.is_empty()
@@ -1511,12 +1819,18 @@ func _on_card_clicked(c: String) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		if rules_overlay.visible:
+		if rules_overlay.visible or credits_overlay.visible or options_overlay.visible:
 			rules_overlay.visible = false
+			credits_overlay.visible = false
+			options_overlay.visible = false
+		elif pause_overlay.visible:
+			pause_overlay.visible = false
 		elif selected != "":
 			selected = ""
 			_render_felt()
 			_render_hand()
+		elif screen in ["game", "lobby"]:
+			_open_pause()
 
 
 func _do_act(key: String) -> void:
@@ -1540,8 +1854,6 @@ func _render_buttons() -> void:
 			_style_button(pass_btn, GREEN, Color.WHITE)
 			pass_btn.tooltip_text = "Je ne rajoute plus rien : le pli peut se terminer"
 			action_box.add_child(pass_btn)
-		elif t == "swap_trump":
-			action_box.add_child(_button("Échanger %s contre l'atout" % _card_name(str(a.card)), func(): _do_act(key)))
 	if pass_btn == null:
 		pass_since_ms = -1
 	elif pass_since_ms < 0:
@@ -1626,23 +1938,65 @@ func _render_side() -> void:
 		c.queue_free()
 	var g := game
 	var seats: Array = room.seats
+	var my := _my_seat()
+	var base := _flat(SIDE_BG, BG)
 	for s in int(g.players):
+		var acting: bool = str(g.phase) == "play" and s in _ints(g.pending)
+		var row := PanelContainer.new()
+		var rs := _sb(Color(GOLD, 0.1) if s == my else Color(1, 1, 1, 0.05), 8, GOLD if acting else Color(1, 1, 1, 0.08), 1, base)
+		rs.content_margin_left = 8
+		rs.content_margin_right = 8
+		rs.content_margin_top = 4
+		rs.content_margin_bottom = 4
+		row.add_theme_stylebox_override("panel", rs)
 		var h := HBoxContainer.new()
-		var txt := "%s%s · %s" % [_seat_name(s), " (toi)" if s == _my_seat() else "", "sorti" if g.out[s] else "%d cartes" % int(g.handCounts[s])]
-		var l := _label(txt, 14)
-		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		h.add_child(l)
+		h.add_theme_constant_override("separation", 6)
+		row.add_child(h)
+		var nl := _label(_seat_name(s) + (" (toi)" if s == my else ""), 14, GOLD_LIGHT if s == my else TEXT)
+		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nl.clip_text = true
+		h.add_child(nl)
+		var role := _role(s)
+		if role.size():
+			h.add_child(_badge(str(role[0]), role[1]))
 		var f := int(seats[s].get("fools", 0)) if s < seats.size() else 0
 		if f > 0:
-			h.add_child(_label("durak ×%d" % f, 14, Color("#ff9a9a")))
-		side_players.add_child(h)
+			var fl := _label("durak ×%d" % f, 12, Color("#ff9a9a"))
+			fl.tooltip_text = "Nombre de parties perdues"
+			fl.mouse_filter = Control.MOUSE_FILTER_PASS
+			h.add_child(fl)
+		var cnt := _label("—" if g.out[s] else str(int(g.handCounts[s])), 15, MUTED if g.out[s] else TEXT)
+		cnt.custom_minimum_size = Vector2(26, 0)
+		cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		h.add_child(cnt)
+		side_players.add_child(row)
 	log_text.clear()
-	var my := _my_seat()
-	for e in g.log:
-		var line := _bb(str(e.text))
-		if e.seat != null and int(e.seat) == my:
-			line = "[b]%s[/b]" % line
-		log_text.append_text(line + "\n")
+	var entries: Array = g.log
+	var first := maxi(0, entries.size() - 30)
+	for i in range(first, entries.size()):
+		var e: Dictionary = entries[i]
+		var t := str(e.text)
+		# Un nouveau pli commence : petit espace avant.
+		if i > first and (t.find(" attaque ") >= 0 and t.find(" : ") >= 0 or t.find(" distribue") >= 0):
+			log_text.append_text("[font_size=6] [/font_size]\n")
+		log_text.append_text(_log_line(e, my) + "\n")
+
+
+var _card_re_red := RegEx.create_from_string("((?:10|[2-9]|Valet|Dame|Roi|As)[♥♦])")
+var _card_re_black := RegEx.create_from_string("((?:10|[2-9]|Valet|Dame|Roi|As)[♠♣])")
+
+
+## Une ligne du journal : cartes en gras (rouges pour cœur et carreau), mes coups marqués d'un
+## trait doré, les messages de la table en gris.
+func _log_line(e: Dictionary, my: int) -> String:
+	var t := _bb(str(e.text))
+	t = _card_re_red.sub(t, "[color=#ff9a9a][b]$1[/b][/color]", true)
+	t = _card_re_black.sub(t, "[b]$1[/b]", true)
+	if e.seat == null:
+		return "[color=#eef5ef99][i]%s[/i][/color]" % t
+	if int(e.seat) == my:
+		return "[color=#f3c44f]▌[/color] %s" % t
+	return "[color=#00000000]▌[/color] [color=#eef5efd0]%s[/color]" % t
 
 
 func _render_over() -> void:
@@ -1746,10 +2100,11 @@ func _animate_after(g: Dictionary) -> void:
 			_banner("%s prend !" % _seat_name(int(e.seat)))
 		elif t == "trump_change":
 			var ns := str(e.card).right(1)
-			_banner("%s pioche la carte cachée : nouvel atout %s %s !" % [_seat_name(int(e.seat)), SUIT_SYMBOLS[ns], SUIT_NAMES[ns]])
+			if e.get("same", false):
+				_banner("%s pioche la carte cachée : l'atout reste %s %s" % [_seat_name(int(e.seat)), SUIT_SYMBOLS[ns], SUIT_NAMES[ns]])
+			else:
+				_banner("%s pioche la carte cachée : nouvel atout %s %s !" % [_seat_name(int(e.seat)), SUIT_SYMBOLS[ns], SUIT_NAMES[ns]])
 			_play("shuffle", 0.5)
-		elif t == "swap_trump":
-			_banner("%s échange %s contre l'atout %s" % [_seat_name(int(e.seat)), _card_name(str(e.card)), _card_name(str(e.got))])
 		elif t == "out" and int(e.seat) != my:
 			_banner("%s n'a plus de cartes !" % _seat_name(int(e.seat)))
 		elif t == "draw" and int(e.seat) == my:
@@ -1812,10 +2167,41 @@ func _autotest_step(delta: float) -> void:
 	if not shots_taken.has("2-debut") and int(g.version) >= 3:
 		_shot("2-debut")
 		return
+	if shots_taken.has("2-debut") and not shots_taken.has("8-menu"):
+		_open_pause()
+		_shot("8-menu")
+		return
+	if shots_taken.has("8-menu") and not shots_taken.has("9-options"):
+		_open_options()
+		_shot("9-options")
+		return
+	if pause_overlay.visible or options_overlay.visible:
+		pause_overlay.visible = false
+		options_overlay.visible = false
+		return
 	if not shots_taken.has("4-milieu") and (g.table.size() >= 4 or (int(g.version) >= 80 and g.table.size() >= 2)):
 		_shot("4-milieu")
 		return
 	var acts := _actions()
+	if auto_take:
+		var hn: int = me.get("hand", []).size()
+		if hn >= 20 and not shots_taken.has("7-main-pleine"):
+			_shot("7-main-pleine")
+			return
+		for a in acts:
+			if str(a.type) == "take":
+				_do_act(str(a.key))
+				return
+		if g.table.is_empty():
+			for c in me.get("hand", []):
+				if _card_actions(c).size() > 0:
+					_on_card_clicked(c)
+					return
+		for a in acts:
+			if str(a.type) == "pass":
+				_do_act(str(a.key))
+				return
+		return
 	if selected != "":
 		if not shots_taken.has("3-choix-cible"):
 			_shot("3-choix-cible")

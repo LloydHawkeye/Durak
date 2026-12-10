@@ -30,11 +30,15 @@ Il faut **Node.js 18 ou plus récent** sur le PC qui héberge, et **cloudflared*
 
 ### Le jeu Godot
 
-Ouvre `godot/project.godot` dans **Godot 4.6** et lance le projet (F5). Le champ **Serveur** accepte `localhost:3000`, une adresse `ws://…/ws`, ou directement le lien reçu (`https://….trycloudflare.com/?room=CODE`).
+Ouvre `godot/project.godot` dans **Godot 4.6** et lance le projet (F5). Si aucun serveur ne répond à l'adresse locale, **le jeu lance lui-même le serveur** (Node.js doit être installé, et `jouer-en-local.bat` lancé une première fois pour installer les dépendances) ; il l'arrête en quittant. Pour jouer avec des amis à distance, utilise `jouer-en-ligne.bat`.
+
+**Échap** (ou le bouton **Menu**) ouvre le menu : continuer, options (volume, 70 % par défaut ; couper le son ; plein écran), règles, crédits, quitter la partie, quitter le jeu. La partie continue pendant que le menu est ouvert.
+
+Le champ **Serveur** accepte `localhost:3000`, une adresse `ws://…/ws`, ou directement le lien reçu (`https://….trycloudflare.com/?room=CODE`).
 
 ## La partie
 
-- **Salon** : 2 à 6 places. Chacun clique « S'asseoir » ; l'hôte peut mettre des bots (facile, moyen, fort) et choisit les **règles de la table**, chacune expliquée en une phrase. Par défaut : 52 cartes, le défenseur est attaqué par ses deux voisins, transfert permis. Options : paquet de 24 ou 36 cartes, attaque par tous, sans transfert, 5 cartes au premier pli, échange du plus petit atout, deux atouts, qui attaque aux parties suivantes. Au lancement, les places vides sont prises par des bots.
+- **Salon** : 2 à 6 places. Chacun clique « S'asseoir » ; l'hôte peut mettre des bots (facile, moyen, fort) et choisit les **règles de la table**, chacune expliquée en une phrase. Par défaut : 52 cartes, le défenseur est attaqué par ses deux voisins, transfert permis, deux atouts. Options : paquet de 24 ou 36 cartes, attaque par tous, sans transfert, un seul atout, 5 cartes au premier pli, qui attaque aux parties suivantes. Au lancement, les places vides sont prises par des bots.
 - **Jouer** : clique une carte pour attaquer ou rajouter (les cartes jouables ont un contour doré, les autres sont estompées). En défense, clique la carte qui couvre ; si elle peut couvrir plusieurs cartes de la table, celles-ci s'illuminent : clique celle à couvrir. Recliquer la carte (ou Échap) annule. Survoler une carte montre ce qu'elle peut couvrir.
 - **Je prends** ramasse la table. **J'ai fini d'attaquer** dit qu'on ne rajoute plus rien : un pli ne se termine jamais sans la validation de chaque attaquant humain (petit rappel sonore au bout de 20 s, les bots valident seuls).
 - **Transfert** : une carte du même rang que l'attaque, tant que rien n'est couvert, renvoie l'attaque au joueur suivant. Si cette carte pourrait aussi couvrir, un emplacement « Transférer à … » apparaît sur la table à côté des cartes à couvrir.
@@ -73,7 +77,7 @@ Le jeu Godot se teste tout seul contre le serveur local (une fenêtre s'ouvre, j
 & "C:\chemin\Godot_v4.6-stable_win64_console.exe" --path godot -- --autotest --players=4 --shots=captures
 ```
 
-Options : `--players=2..6`, `--options=podkidnoy,all,deck36,twoTrumps,trumpExchange,firstBoutFive` (écarts aux règles par défaut), `--join=CODE` (rejoint une partie créée ailleurs, par exemple dans le navigateur, pour tester le jeu croisé web + Godot), `--server=…`.
+Options : `--players=2..6`, `--options=podkidnoy,all,deck36,oneTrump,firstBoutFive` (écarts aux règles par défaut), `--take` (le testeur prend tout, pour voir une très grosse main), `--join=CODE` (rejoint une partie créée ailleurs, par exemple dans le navigateur, pour tester le jeu croisé web + Godot), `--server=…`.
 
 ## Cartes et sons
 

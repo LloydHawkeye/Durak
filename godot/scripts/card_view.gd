@@ -8,6 +8,11 @@ signal hovered(card: String, inside: bool)
 const RATIO := 349.0 / 240.0
 const GOLD := Color("#f3c44f")
 
+## Marge transparente ajoutée autour des images (en pixels de l'image) : le bord de la carte
+## n'est plus collé au bord de la texture, il reste lisse quand la carte est tournée ou réduite.
+const PAD := 3
+const SRC_W := 240.0
+
 static var _textures := {}
 
 var card := ""
@@ -43,8 +48,21 @@ static func texture_for(c: String) -> Texture2D:
 	var key := c if c != "" else "back"
 	if not _textures.has(key):
 		var path := "res://assets/cards/%s.png" % key
-		_textures[key] = load(path) if ResourceLoader.exists(path) else null
+		_textures[key] = _smooth(load(path)) if ResourceLoader.exists(path) else null
 	return _textures[key]
+
+
+## Copie de l'image avec une marge transparente et des mipmaps (cartes nettes une fois réduites).
+static func _smooth(src: Texture2D) -> Texture2D:
+	var img := src.get_image()
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	var out := Image.create_empty(img.get_width() + 2 * PAD, img.get_height() + 2 * PAD, false, Image.FORMAT_RGBA8)
+	out.fill(Color(0.2, 0.2, 0.2, 0.0))
+	out.blit_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(PAD, PAD))
+	out.generate_mipmaps()
+	return ImageTexture.create_from_image(out)
 
 
 static func height_for(w: float) -> float:
@@ -56,6 +74,7 @@ func setup(c: String, w: float, interactive := false) -> Control:
 	custom_minimum_size = Vector2(w, w * RATIO)
 	size = custom_minimum_size
 	pivot_offset = size / 2.0
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	mouse_filter = Control.MOUSE_FILTER_STOP if interactive else Control.MOUSE_FILTER_IGNORE
 	if interactive:
 		mouse_entered.connect(_on_enter)
@@ -101,7 +120,7 @@ func _draw() -> void:
 	var tex := texture_for(card)
 	var tint := Color(0.6, 0.6, 0.62) if dimmed else Color.WHITE
 	if tex:
-		draw_texture_rect(tex, r, false, tint)
+		draw_texture_rect(tex, r.grow(PAD * size.x / SRC_W), false, tint)
 	else:
 		var bg := StyleBoxFlat.new()
 		bg.bg_color = Color("#fbf8f1") if card != "" else Color("#7a1d24")

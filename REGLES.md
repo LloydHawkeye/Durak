@@ -51,9 +51,13 @@ Autres variantes relevées mais non retenues (régionales ou rares) : jeu en éq
 
 ## 2. Les règles de ce jeu
 
-**Règle par défaut : celle que jouent les testeurs.** 52 cartes, le défenseur est attaqué par **ses deux voisins**, et le **transfert** est permis (une carte du même rang renvoie l'attaque au joueur suivant). Les autres points sont des **options de la table**, choisies par l'hôte dans le salon.
+**Règle par défaut : celle que jouent les testeurs.** 52 cartes, le défenseur est attaqué par **ses deux voisins**, le **transfert** est permis (une carte du même rang renvoie l'attaque au joueur suivant) et on joue avec **deux atouts**. Les autres points sont des **options de la table**, choisies par l'hôte dans le salon.
 
 > *Podkidnoy* et *Perevodnoy* ne sont que les noms russes de deux familles de règles : Podkidnoy = « à rajouts » (on couvre ou on prend), Perevodnoy = la même chose **plus le transfert**. Dans le jeu, c'est simplement la case « Transfert ».
+
+### Ordre des cartes
+
+De la plus faible à la plus forte : **2, 3, 4, 5, 6, 7, 8, 9, 10, Valet, Dame, Roi, As**. L'As est toujours la carte la plus forte de sa couleur : il ne vaut jamais 1. Avec 36 cartes, le paquet commence au 6 ; avec 24 cartes, au 9. N'importe quel atout, même le plus petit, bat toutes les cartes des autres couleurs, As compris.
 
 ### Mise en place
 
@@ -91,11 +95,10 @@ Autres variantes relevées mais non retenues (régionales ou rares) : jeu en éq
 | Qui attaque le défenseur | **ses deux voisins**, tous les autres joueurs |
 | Transfert (une carte du même rang renvoie l'attaque) | **oui**, non |
 | 5 cartes au plus au premier pli | **non**, oui |
-| Échange du plus petit atout (2 avec 52 cartes, 6 avec 36, 9 avec 24) | **non**, oui |
-| Deux atouts (Durak *Severny*) | **non**, oui |
+| Deux atouts (Durak *Severny*) | **oui**, non |
 | Qui commence les parties suivantes | **voisin de gauche du durak**, on attaque le durak, plus petit atout |
 
-Chacun joue pour soi (le jeu en équipes de Pagat a été retiré : les testeurs ne le connaissent pas).
+Chacun joue pour soi. Retirés car inconnus des testeurs : le jeu en équipes et l'échange du plus petit atout contre l'atout retourné (deux variantes décrites par Pagat).
 
 ### Le transfert (par défaut)
 
@@ -103,13 +106,9 @@ Tant qu'**aucune carte n'est couverte** et que toutes les cartes de la table ont
 
 Exemple : Nicolas attaque Ivan avec un 6 ; Olga (l'autre voisin d'Ivan) rajoute un autre 6. Ivan, qui a aussi un 6, le pose : les trois 6 passent à Boris, qui doit les couvrir tous (ou transférer avec le dernier 6).
 
-### Deux atouts (option)
+### Deux atouts (par défaut)
 
-C'est une variante russe (*Durak Severny*, décrite par Pagat ; Wikipédia parle d'« atout changeant ») : après la donne, une carte est posée **face cachée**, l'atout retourné par-dessus, puis le talon. L'atout retourné est donc l'avant-dernière carte piochée. Celui qui pioche la **toute dernière carte**, la cachée, la montre : **sa couleur devient l'atout** jusqu'à la fin de la partie (l'ancien atout redevient une couleur ordinaire). Elle peut tomber dans la même couleur.
-
-### L'échange du plus petit atout
-
-Avec cette option, le joueur qui a le plus petit atout (le 2 avec 52 cartes, le 6 avec 36, le 9 avec 24) peut l'échanger contre l'atout retourné sous le talon, tant que celui-ci n'a pas été pioché. Une carte ramassée lors d'une défense ratée ne peut pas être échangée.
+C'est une variante russe (*Durak Severny*, décrite par Pagat ; Wikipédia parle d'« atout changeant ») : après la donne, une carte est posée **face cachée**, l'atout retourné par-dessus, puis le talon. L'atout retourné est donc l'avant-dernière carte piochée. Celui qui pioche la **toute dernière carte**, la cachée, la montre : **sa couleur devient l'atout** jusqu'à la fin de la partie (l'ancien atout redevient une couleur ordinaire). Elle peut tomber dans la même couleur : l'atout ne change pas. Sans cette option, l'atout retourné est simplement la dernière carte du talon : le joueur qui pioche quand le talon se vide le prend en main.
 
 ### Précisions de ce jeu en ligne
 

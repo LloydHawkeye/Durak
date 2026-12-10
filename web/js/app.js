@@ -200,16 +200,10 @@ const OPTION_FIELDS = [
   },
   { key: 'firstBoutFive', label: '5 cartes au plus au premier pli', type: 'check' },
   {
-    key: 'trumpExchange',
-    label: "Échange du plus petit atout contre l'atout retourné",
-    type: 'check',
-    help: "Le 2 d'atout avec 52 cartes, le 6 avec 36, le 9 avec 24.",
-  },
-  {
     key: 'twoTrumps',
     label: 'Deux atouts',
     type: 'check',
-    help: "Une carte cachée est glissée sous l'atout retourné. Celui qui la pioche (la toute dernière du talon) la montre : sa couleur devient le nouvel atout.",
+    help: "Une carte cachée est glissée sous l'atout retourné, qui est donc pioché en avant-dernier. Celui qui pioche la carte cachée (la toute dernière) la montre : sa couleur devient le nouvel atout.",
   },
   {
     key: 'nextStart',
@@ -615,11 +609,23 @@ function renderMe() {
   if (S.selected && !cardActions(S.selected).length) S.selected = null;
   const n = me.hand.length;
   const width = hand.clientWidth || 800;
-  const cw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cw')) || 92;
-  const overlap = n > 1 ? Math.min(6, (width - 30 - cw) / (n - 1) - cw) : 0;
+  // Grosse main : deux rangées de cartes plus petites qui se chevauchent (les coins restent lisibles).
+  const twoRows = n > 14;
+  hand.classList.toggle('two-rows', twoRows);
+  const cw = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cw')) || 92) * (twoRows ? 0.8 : 1);
+  const half = Math.ceil(n / 2);
+  const rows = twoRows ? [me.hand.slice(0, half), me.hand.slice(half)] : [me.hand];
+  const rowEls = rows.map((row) => {
+    const r = document.createElement('div');
+    r.className = 'hand-row';
+    r.dataset.overlap = row.length > 1 ? Math.min(6, (width - 30 - cw) / (row.length - 1) - cw) : 0;
+    hand.append(r);
+    return r;
+  });
   me.hand.forEach((c, i) => {
     const el = cardEl(c);
-    if (i > 0) el.style.marginLeft = `${overlap}px`;
+    const rowEl = rowEls[twoRows && i >= half ? 1 : 0];
+    if (rowEl.children.length) el.style.marginLeft = `${rowEl.dataset.overlap}px`;
     const ca = cardActions(c);
     if (ca.length) el.classList.add('playable');
     else if (anyCardAct) el.classList.add('dim');
@@ -628,7 +634,7 @@ function renderMe() {
     el.addEventListener('click', () => onCardClick(c));
     el.addEventListener('mouseenter', () => previewTargets(c, true));
     el.addEventListener('mouseleave', () => previewTargets(c, false));
-    hand.append(el);
+    rowEl.append(el);
   });
   renderButtons();
   renderHint();
@@ -674,7 +680,6 @@ function renderButtons() {
       b.title = 'Je ne rajoute plus rien : le pli peut se terminer';
       box.append(b);
     }
-    if (a.type === 'swap_trump') box.append(button(`Échanger ${cardName(a.card)} contre l'atout`, () => doAct(a.key)));
   }
   // Rappel discret si le pli attend ma validation depuis longtemps (jamais de validation à ma place).
   const waiting = myActions().some((a) => a.type === 'pass');
@@ -866,10 +871,10 @@ function animateAfter(prev, g) {
     if (e.type === 'transfer') banner(`${seatName(e.seat)} transfère l'attaque à ${seatName(e.to)} !`);
     if (e.type === 'taking') banner(`${seatName(e.seat)} prend !`);
     if (e.type === 'trump_change') {
-      banner(`${seatName(e.seat)} pioche la carte cachée : nouvel atout ${SUIT_SYMBOLS[suitOf(e.card)]} ${SUIT_NAMES[suitOf(e.card)]} !`);
+      const suit = `${SUIT_SYMBOLS[suitOf(e.card)]} ${SUIT_NAMES[suitOf(e.card)]}`;
+      banner(`${seatName(e.seat)} pioche la carte cachée : ${e.same ? `l'atout reste ${suit}` : `nouvel atout ${suit} !`}`);
       sound.play('shuffle', 0.5);
     }
-    if (e.type === 'swap_trump') banner(`${seatName(e.seat)} échange ${cardName(e.card)} contre l'atout ${cardName(e.got)}`);
     if (e.type === 'out' && e.seat !== mySeat()) banner(`${seatName(e.seat)} n'a plus de cartes !`);
     if (e.type === 'draw' && e.seat === mySeat()) setTimeout(() => sound.play('draw', 0.5), 300);
     if (e.type === 'deal') {
@@ -921,7 +926,12 @@ for (const a of $$('[data-open="rules"]'))
     $('#rules').classList.remove('hidden');
   });
 for (const c of $$('[data-close]')) c.addEventListener('click', () => c.closest('.overlay').classList.add('hidden'));
-$('#rules').addEventListener('click', (e) => e.target.id === 'rules' && $('#rules').classList.add('hidden'));
+for (const id of ['rules', 'credits']) $(`#${id}`).addEventListener('click', (e) => e.target.id === id && $(`#${id}`).classList.add('hidden'));
+for (const a of $$('[data-open="credits"]'))
+  a.addEventListener('click', (e) => {
+    e.preventDefault();
+    $('#credits').classList.remove('hidden');
+  });
 window.addEventListener('resize', () => S.game && renderMe());
 
 preloadCards();

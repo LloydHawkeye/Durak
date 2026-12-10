@@ -237,7 +237,11 @@ input, select {
 .buttons button.take { background: #c84b4b; border-color: #8e2e2e; color: #fff; }
 .buttons button.pass { background: var(--ok); border-color: #1f6234; color: #fff; }
 .me-name { color: #f3ead8; font-size: 0.85rem; margin: 0.2rem 0; display: flex; gap: 0.4rem; align-items: center; }
-.hand { display: flex; justify-content: center; padding-top: 14px; min-height: calc(var(--cw) * 1.454 + 18px); }
+.hand { display: flex; flex-direction: column; align-items: center; padding-top: 14px; min-height: calc(var(--cw) * 1.454 + 18px); }
+.hand-row { display: flex; justify-content: center; }
+.hand.two-rows { padding-top: 4px; }
+.hand.two-rows .card { width: calc(var(--cw) * 0.8); }
+.hand.two-rows .hand-row + .hand-row { margin-top: calc(var(--cw) * 0.8 * 1.454 * -0.5); }
 .hand .card {
   width: var(--cw);
   transition: transform 0.15s, box-shadow 0.15s, filter 0.15s, margin 0.2s;
