@@ -305,6 +305,10 @@ func host_start() -> bool:
 	var p: MultiplayerPeer = backend.new_peer()
 	var err = p.call("create_server", backend.SOCKET)
 	if err != OK:
+		_release_socket() # canal encore tenu par un ancien pair : on le libère et on réessaie une fois
+		p = backend.new_peer()
+		err = p.call("create_server", backend.SOCKET)
+	if err != OK:
 		error = "Impossible d'ouvrir la partie aux joueurs en ligne."
 		printerr("[en ligne] create_server : ", err)
 		return false
@@ -591,6 +595,10 @@ func client_open(host_puid: String) -> bool:
 	var p: MultiplayerPeer = backend.new_peer()
 	var err = p.call("create_client", backend.SOCKET, host_puid)
 	if err != OK:
+		_release_socket() # canal encore tenu par un ancien pair : on le libère et on réessaie une fois
+		p = backend.new_peer()
+		err = p.call("create_client", backend.SOCKET, host_puid)
+	if err != OK:
 		printerr("[en ligne] create_client : ", err)
 		return false
 	# Numéro de l'objet, pas l'objet : une fonction qui garderait le pair formerait une boucle (jamais libérée).
@@ -633,12 +641,22 @@ func client_close() -> void:
 
 
 ## Ferme un pair P2P et le garde en vie (voir _retired).
+## Toujours fermé, quel que soit l'état affiché : l'extension ne libère le canal (SOCKET) qu'à la fermeture d'un pair
+## encore actif, et un pair peut se dire « déconnecté » en restant actif (après un renouvellement de la connexion à
+## Epic). Non fermé, il garderait le canal : plus aucun pair ne pourrait s'ouvrir (« already been registered »).
+## Fermer un pair déjà fermé ne fait rien.
 func _retire(p: MultiplayerPeer) -> void:
 	if p == null:
 		return
-	if p.get_connection_status() != MultiplayerPeer.CONNECTION_DISCONNECTED:
-		p.close()
+	p.close()
 	_retired.append(p)
+
+
+## Referme les anciens pairs : l'un d'eux tient peut-être encore le canal du jeu.
+func _release_socket() -> void:
+	for r in _retired:
+		if is_instance_valid(r):
+			r.close()
 
 
 func client_is_open() -> bool:

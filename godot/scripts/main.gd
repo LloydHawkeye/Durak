@@ -2835,6 +2835,9 @@ func _soak_stats() -> void:
 		await get_tree().create_timer(30.0, true, false, true).timeout
 		if "--force-renew" in OS.get_cmdline_user_args():
 			Online._on_logged_out()
+		if "--force-cut" in OS.get_cmdline_user_args():
+			# Coupure juste après le renouvellement : 12 s sans rien lire ni envoyer (vu en 10 s des deux côtés).
+			get_tree().create_timer(8.0, true, false, true).timeout.connect(func(): Online.debug_mute_until = Time.get_ticks_msec() + 12000)
 		print("[endurance] %d s, %d partie(s), mémoire %.1f Mo, objets %d, nœuds %d, orphelins %d, pairs fermés %d, Epic %s, partie %s" % [
 			(Time.get_ticks_msec() - t0) / 1000, auto_games, Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0,
 			Performance.get_monitor(Performance.OBJECT_COUNT), Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
