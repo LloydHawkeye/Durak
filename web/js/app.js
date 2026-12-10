@@ -34,6 +34,17 @@ function sortedHand(hand) {
   });
 }
 
+/** Taille des cartes (comme le jeu Godot) : la main suit le réglage, la table un peu moins. */
+const CARD_SIZES = [0.85, 1, 1.2, 1.4];
+let cardSize = Number(localStorage.getItem('durak.cards') ?? 1);
+if (!(cardSize >= 0 && cardSize < CARD_SIZES.length)) cardSize = 1;
+function applyCardSize() {
+  const k = CARD_SIZES[cardSize];
+  document.documentElement.style.setProperty('--card-k', String(k));
+  document.documentElement.style.setProperty('--table-k', String(1 + (k - 1) * 0.6));
+}
+applyCardSize();
+
 const S = {
   clientId: store('durak.clientId') || null,
   name: store('durak.name') || '',
@@ -267,15 +278,39 @@ function renderOptions() {
   $('#opt-host-note').textContent = host ? '' : "(choisies par l'hôte)";
 }
 
+/** Ouvert sur le PC qui héberge le serveur (adresse localhost) ? */
+const onHostPc = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+
 function shareLink() {
-  const base = S.room.publicUrl || location.origin;
+  let base = S.room.publicUrl || location.origin;
+  // « localhost » ne marche que sur ce PC : on donne l'adresse du réseau local (même Wi-Fi).
+  if (!S.room.publicUrl && onHostPc && S.room.lanUrls?.length) base = S.room.lanUrls[0];
   return `${base}/?room=${S.room.code}`;
 }
+
+function renderOnline() {
+  const r = S.room;
+  const st = r.tunnel?.state;
+  const hint = $('#online-hint');
+  hint.classList.remove('error');
+  if (r.publicUrl) hint.textContent = "Partie en ligne : envoie ce lien à tes amis (navigateur, ou champ « Serveur » du jeu Godot).";
+  else if (st === 'starting') hint.textContent = r.tunnel.message || "Ouverture de l'accès Internet… le lien va apparaître dans quelques secondes.";
+  else if (st === 'error') {
+    hint.textContent = r.tunnel.message || "L'accès Internet n'a pas pu s'ouvrir.";
+    hint.classList.add('error');
+  } else if (onHostPc) hint.textContent = 'Ce lien ne marche que sur le même réseau (Wi-Fi de la maison). Pour des amis à distance : « Jouer en ligne ».';
+  else hint.textContent = '';
+  const btn = $('#btn-online');
+  btn.classList.toggle('hidden', !(r.youAreHost && onHostPc && !r.publicUrl && st !== 'starting'));
+  btn.textContent = st === 'error' ? "Réessayer l'accès Internet" : "Jouer en ligne : ouvrir l'accès Internet";
+}
+$('#btn-online').addEventListener('click', () => send({ t: 'go_online' }));
 
 function renderLobby() {
   const r = S.room;
   $('#lobby-code').textContent = r.code;
-  $('#share-link').value = shareLink();
+  $('#share-link').value = S.room.tunnel?.state === 'starting' && !S.room.publicUrl ? "Ouverture de l'accès Internet…" : shareLink();
+  renderOnline();
   const wsBase = (r.publicUrl || location.origin).replace(/^http/, 'ws');
   $('#godot-hint').textContent = `Jeu Godot : adresse ${wsBase}/ws et code ${r.code}.`;
   const list = $('#seat-list');
@@ -440,8 +475,6 @@ function renderGame() {
   if (g.options.throwIn === 'neighbours' && g.players >= 4) parts.push('attaque par les voisins');
   if (g.options.twoTrumps) parts.push('deux atouts');
   $('#game-info').textContent = parts.join(' · ');
-  $('#btn-sound').textContent = sound.isMuted() ? '🔇' : '🔊';
-  $('#btn-sort').textContent = handSort === 'rank' ? 'Tri : force' : 'Tri : couleur';
   renderOpponents();
   renderDeck();
   renderTable();
@@ -514,6 +547,8 @@ function nameplate(s) {
 
 function renderDeck() {
   const g = S.game;
+  // La rangée du centre (talon, table, défausse) commence à droite de la zone de l'atout.
+  requestAnimationFrame(() => $('#felt').style.setProperty('--tz-w', `${$('#trump-zone').offsetWidth}px`));
   // L'atout a sa propre zone, à part du talon.
   const zone = $('#trump-zone');
   zone.innerHTML = '';
@@ -628,7 +663,8 @@ function renderMe() {
   // Grosse main : deux rangées de cartes plus petites qui se chevauchent (les coins restent lisibles).
   const twoRows = n > 14;
   hand.classList.toggle('two-rows', twoRows);
-  const cw = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cw')) || 92) * (twoRows ? 0.8 : 1);
+  const cwBase = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cw-base')) || 92;
+  const cw = cwBase * CARD_SIZES[cardSize] * (twoRows ? 0.8 : 1);
   const half = Math.ceil(n / 2);
   const rows = twoRows ? [myHand.slice(0, half), myHand.slice(half)] : [myHand];
   const rowEls = rows.map((row) => {
@@ -675,7 +711,10 @@ function onCardClick(c) {
 }
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && S.selected) {
+  if (e.key !== 'Escape') return;
+  const open = [...$$('#rules, #credits, #options-overlay')].filter((o) => !o.classList.contains('hidden'));
+  if (open.length) for (const o of open) o.classList.add('hidden');
+  else if (S.selected) {
     S.selected = null;
     renderGame();
   }
@@ -761,18 +800,30 @@ function renderSide() {
   for (let s = 0; s < g.players; s++) {
     const li = document.createElement('li');
     const st = S.room.seats[s];
-    li.innerHTML = `<span>${esc(seatName(s))}${s === mySeat() ? ' (toi)' : ''} · ${g.out[s] ? 'sorti' : `${g.handCounts[s]} cartes`}</span><span class="fools">${st?.fools ? `durak ×${st.fools}` : ''}</span>`;
+    if (s === mySeat()) li.classList.add('me');
+    if (g.phase === 'play' && g.pending.includes(s)) li.classList.add('acting');
+    const role = roleOf(g, s);
+    li.innerHTML =
+      `<span class="who">${esc(seatName(s))}${s === mySeat() ? ' (toi)' : ''}</span>` +
+      (role ? `<span class="role ${role[0]}">${role[1]}</span>` : '') +
+      (st?.fools ? `<span class="fools" title="Parties perdues">durak ×${st.fools}</span>` : '') +
+      `<span class="count">${g.out[s] ? '—' : g.handCounts[s]}</span>`;
     list.append(li);
   }
+  // Déroulement : cartes en gras (rouges pour cœur et carreau), mes coups marqués d'un trait doré,
+  // un petit espace avant chaque nouveau pli.
   const log = $('#log');
   log.innerHTML = '';
-  for (const e of g.log) {
+  const entries = g.log.slice(-30);
+  entries.forEach((e, i) => {
     const d = document.createElement('div');
     d.className = 'entry';
-    if (e.seat === mySeat()) d.classList.add('mine');
-    d.textContent = e.text;
+    if (e.seat === null || e.seat === undefined) d.classList.add('sys');
+    else if (e.seat === mySeat()) d.classList.add('mine');
+    if (i > 0 && ((/ attaque /.test(e.text) && / : /.test(e.text)) || / distribue/.test(e.text))) d.classList.add('new-bout');
+    d.innerHTML = esc(e.text).replace(/(10|[2-9]|Valet|Dame|Roi|As)([♠♣♥♦])/g, (m, r, su) => `<span class="c${su === '♥' || su === '♦' ? ' red' : ''}">${r}${su}</span>`);
     log.append(d);
-  }
+  });
   log.scrollTop = log.scrollHeight;
 }
 
@@ -931,14 +982,45 @@ $('#btn-quit').addEventListener('click', () => {
   if (S.game?.phase === 'play' && mySeat() !== null && !confirm('Quitter la partie ? Un bot prendra ta place.')) return;
   send({ t: 'leave' });
 });
-$('#btn-sort').addEventListener('click', () => {
-  handSort = handSort === 'rank' ? 'suit' : 'rank';
+// ---- Options (mêmes réglages que le jeu Godot)
+function openOptions() {
+  $('#opt-volume').value = Math.round(sound.getVolume() * 100);
+  $('#opt-volume-val').textContent = `${Math.round(sound.getVolume() * 100)} %`;
+  $('#opt-mute').checked = sound.isMuted();
+  $('#opt-cards').value = String(cardSize);
+  $('#opt-sort').value = handSort;
+  $('#opt-full').checked = !!document.fullscreenElement;
+  $('#options-overlay').classList.remove('hidden');
+}
+for (const a of $$('[data-open="options"]'))
+  a.addEventListener('click', (e) => {
+    e.preventDefault();
+    openOptions();
+  });
+$('#opt-volume').addEventListener('input', (e) => {
+  sound.setVolume(Number(e.target.value) / 100);
+  $('#opt-volume-val').textContent = `${e.target.value} %`;
+  if (sound.isMuted() && Number(e.target.value) > 0) {
+    sound.setMuted(false);
+    $('#opt-mute').checked = false;
+  }
+});
+$('#opt-volume').addEventListener('change', () => sound.play('place', 0.7));
+$('#opt-mute').addEventListener('change', (e) => sound.setMuted(e.target.checked));
+$('#opt-cards').addEventListener('change', (e) => {
+  cardSize = Number(e.target.value);
+  localStorage.setItem('durak.cards', String(cardSize));
+  applyCardSize();
+  if (S.game) renderGame();
+});
+$('#opt-sort').addEventListener('change', (e) => {
+  handSort = e.target.value === 'rank' ? 'rank' : 'suit';
   localStorage.setItem('durak.sort', handSort);
   if (S.game) renderGame();
 });
-$('#btn-sound').addEventListener('click', () => {
-  sound.toggleMute();
-  $('#btn-sound').textContent = sound.isMuted() ? '🔇' : '🔊';
+$('#opt-full').addEventListener('change', (e) => {
+  if (e.target.checked) document.documentElement.requestFullscreen?.().catch(() => (e.target.checked = false));
+  else if (document.fullscreenElement) document.exitFullscreen?.();
 });
 $('#btn-side').addEventListener('click', () => $('#side').classList.toggle('open'));
 for (const a of $$('[data-open="rules"]'))
@@ -947,7 +1029,7 @@ for (const a of $$('[data-open="rules"]'))
     $('#rules').classList.remove('hidden');
   });
 for (const c of $$('[data-close]')) c.addEventListener('click', () => c.closest('.overlay').classList.add('hidden'));
-for (const id of ['rules', 'credits']) $(`#${id}`).addEventListener('click', (e) => e.target.id === id && $(`#${id}`).classList.add('hidden'));
+for (const id of ['rules', 'credits', 'options-overlay']) $(`#${id}`).addEventListener('click', (e) => e.target.id === id && $(`#${id}`).classList.add('hidden'));
 for (const a of $$('[data-open="credits"]'))
   a.addEventListener('click', (e) => {
     e.preventDefault();

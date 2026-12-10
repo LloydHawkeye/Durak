@@ -23,7 +23,7 @@
       </div>
       <button id="btn-resume" class="hidden">Reprendre la partie</button>
       <p class="status" id="conn-status">Connexion…</p>
-      <p class="small"><a href="#" data-open="rules">Les règles</a> · <a href="#" data-open="credits">Crédits</a></p>
+      <p class="small"><a href="#" data-open="rules">Les règles</a> · <a href="#" data-open="options">Options</a> · <a href="#" data-open="credits">Crédits</a></p>
     </div>
   </section>
 
@@ -40,6 +40,8 @@
           <input id="share-link" readonly>
           <button id="btn-copy">Copier</button>
         </div>
+        <button id="btn-online" class="primary hidden" title="Tunnel Cloudflare gratuit : un lien https:// à envoyer à tes amis, où qu'ils soient.">Jouer en ligne : ouvrir l'accès Internet</button>
+        <p class="small" id="online-hint"></p>
         <p class="small" id="godot-hint"></p>
         <h3>Places</h3>
         <ol id="seat-list" class="seat-list"></ol>
@@ -67,8 +69,7 @@
           <span class="code-pill" id="game-code"></span>
           <span id="game-info" class="game-info"></span>
           <span class="spacer"></span>
-          <button class="ghost small-btn" id="btn-sort" title="Ordre des cartes dans ta main">Tri : couleur</button>
-          <button class="ghost small-btn" id="btn-sound" title="Son">🔊</button>
+          <button class="ghost small-btn" data-open="options" title="Volume, taille des cartes, tri de la main">Options</button>
           <button class="ghost small-btn" data-open="rules">Règles</button>
           <button class="ghost small-btn" id="btn-side">Journal</button>
           <button class="ghost small-btn" id="btn-quit">Quitter</button>
@@ -100,13 +101,19 @@
         </div>
       </div>
       <aside class="side" id="side">
-        <h3>Joueurs</h3>
-        <ul id="score-list" class="score-list"></ul>
-        <h3>Journal</h3>
-        <div class="log" id="log"></div>
-        <h3>Discussion</h3>
-        <div class="chat-log" id="game-chat"></div>
-        <form class="chat-form" data-chat><input maxlength="200" placeholder="Écrire…"><button>Envoyer</button></form>
+        <section class="side-block">
+          <h3>Joueurs <small>cartes en main</small></h3>
+          <ul id="score-list" class="side-players"></ul>
+        </section>
+        <section class="side-block grow">
+          <h3>Déroulement <small>les derniers coups</small></h3>
+          <div class="log" id="log"></div>
+        </section>
+        <section class="side-block chat-block">
+          <h3>Discussion</h3>
+          <div class="chat-log" id="game-chat"></div>
+          <form class="chat-form" data-chat><input maxlength="200" placeholder="Écrire…"><button>Envoyer</button></form>
+        </section>
       </aside>
     </div>
     <div id="over" class="overlay hidden">
@@ -136,6 +143,25 @@
       <p><b>Transfert :</b> tant que rien n'est couvert, le défenseur qui a une carte <b>du même rang</b> que l'attaque peut la poser : l'attaque passe au joueur suivant, qui doit couvrir toutes les cartes (ou transférer à son tour).</p>
       <p><b>Deux atouts</b> (par défaut) : une carte cachée est glissée sous l'atout retourné. L'atout retourné est pioché en avant-dernier ; celui qui pioche la carte cachée, la toute dernière, la montre : sa couleur devient le nouvel atout jusqu'à la fin de la partie.</p>
       <p class="small muted">Comment jouer : clique une carte pour attaquer ou rajouter. En défense, clique la carte qui couvre ; si elle peut couvrir plusieurs cartes, clique ensuite la carte à couvrir. « J'ai fini d'attaquer » dit que tu ne rajoutes plus rien : le pli ne se termine jamais sans ta validation.</p>
+    </div>
+  </div>
+
+  <!-- Options -->
+  <div id="options-overlay" class="overlay hidden">
+    <div class="panel options-panel">
+      <button class="ghost close" data-close>✕</button>
+      <h2>Options</h2>
+      <label class="opt-row">Volume <input type="range" id="opt-volume" min="0" max="100" step="5"><span id="opt-volume-val">70 %</span></label>
+      <label class="opt-row check"><input type="checkbox" id="opt-mute"> Couper le son</label>
+      <label class="opt-row">Taille des cartes
+        <select id="opt-cards">
+          <option value="0">Petites</option><option value="1">Moyennes</option><option value="2">Grandes</option><option value="3">Très grandes</option>
+        </select>
+      </label>
+      <label class="opt-row">Trier ma main
+        <select id="opt-sort"><option value="suit">Par couleur (atouts à droite)</option><option value="rank">Par force (atouts à droite)</option></select>
+      </label>
+      <label class="opt-row check"><input type="checkbox" id="opt-full"> Plein écran</label>
     </div>
   </div>
 

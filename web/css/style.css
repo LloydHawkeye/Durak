@@ -9,8 +9,10 @@
   --felt: #1f6b45;
   --felt-dark: #134a2f;
   --ok: #2f8a4c;
-  --cw: 92px; /* largeur d'une carte de la main */
-  --tw: 82px; /* largeur d'une carte sur la table */
+  --cw-base: 92px; /* largeur d'une carte de la main (taille « moyennes ») */
+  --tw-base: 82px; /* largeur d'une carte sur la table */
+  --cw: calc(var(--cw-base) * var(--card-k, 1)); /* --card-k, --table-k : réglage « Taille des cartes » */
+  --tw: calc(var(--tw-base) * var(--table-k, 1));
   --radius: 12px;
   font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
   color: var(--ink);
@@ -109,11 +111,71 @@ input, select {
 .code-pill { font-family: Consolas, monospace; background: rgba(0, 0, 0, 0.3); padding: 0.15rem 0.5rem; border-radius: 6px; letter-spacing: 0.15em; }
 .game-info { font-size: 0.85rem; opacity: 0.85; }
 .small-btn { color: #f3ead8; padding: 0.3rem 0.6rem; font-size: 0.9rem; }
-.side { width: 290px; background: var(--panel); padding: 0.6rem 0.8rem; display: flex; flex-direction: column; overflow: hidden; }
-.side h3 { margin: 0.4rem 0 0.2rem; font-size: 0.95rem; color: var(--accent-dark); }
-.side .log { flex: 1.2; overflow-y: auto; font-size: 0.82rem; display: flex; flex-direction: column; gap: 0.15rem; min-height: 80px; }
-.side .chat-log { flex: 1; max-height: none; }
-.log .entry.mine { font-weight: 600; }
+/* Colonne de droite : trois blocs (joueurs, déroulement, discussion), dans le style du tapis */
+.side { width: 300px; padding: 0.6rem 0.6rem 0.6rem 0; display: flex; flex-direction: column; gap: 0.6rem; overflow: hidden; }
+.side-block {
+  background: linear-gradient(180deg, rgba(14, 40, 30, 0.94), rgba(8, 26, 20, 0.94));
+  border: 1px solid rgba(217, 178, 95, 0.22);
+  border-radius: var(--radius);
+  padding: 0.55rem 0.7rem;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  color: #e8efe9;
+}
+.side-block.grow { flex: 1; }
+.side-block h3 {
+  margin: 0 0 0.5rem;
+  padding-bottom: 0.35rem;
+  font-size: 0.95rem;
+  letter-spacing: 0.03em;
+  color: var(--gold);
+  border-bottom: 1px solid rgba(217, 178, 95, 0.3);
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.side-block h3 small { font-weight: 400; font-size: 0.72rem; color: rgba(232, 239, 233, 0.55); letter-spacing: 0; }
+.side-players { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; }
+.side-players li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.28rem 0.55rem;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 0.88rem;
+}
+.side-players li.me { background: rgba(217, 178, 95, 0.14); color: #ffe3a3; }
+.side-players li.acting { border-color: var(--gold); box-shadow: 0 0 10px rgba(217, 178, 95, 0.35); }
+.side-players .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-players .fools { color: #ff9a9a; font-size: 0.75rem; }
+.side-players .count {
+  min-width: 1.7rem;
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.8rem;
+  padding: 0.05rem 0.3rem;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.3);
+}
+.side .log { flex: 1; overflow-y: auto; font-size: 0.82rem; display: flex; flex-direction: column; gap: 0.14rem; min-height: 80px; padding-right: 0.2rem; }
+.log .entry { padding-left: 0.5rem; border-left: 3px solid transparent; color: rgba(232, 239, 233, 0.82); }
+.log .entry.mine { border-left-color: var(--gold); color: #fff; }
+.log .entry.sys { color: rgba(232, 239, 233, 0.5); font-style: italic; }
+.log .entry.new-bout { margin-top: 0.5rem; }
+.log .c { font-weight: 700; color: #fff; }
+.log .c.red { color: #ff9a9a; }
+.side .chat-block .chat-log { flex: none; height: 110px; max-height: none; color: #e8efe9; }
+.side .chat-log .sys { color: rgba(232, 239, 233, 0.55); }
+.side .chat-form input { background: rgba(0, 0, 0, 0.3); border-color: rgba(255, 255, 255, 0.15); color: #e8efe9; }
+.side .chat-form input::placeholder { color: rgba(232, 239, 233, 0.4); }
+.side .chat-form button { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.16); color: #e8efe9; }
+.side .chat-form button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.18); }
+.side ::-webkit-scrollbar { width: 6px; }
+.side ::-webkit-scrollbar-thumb { background: rgba(217, 178, 95, 0.35); border-radius: 3px; }
 .score-list { list-style: none; padding: 0; margin: 0; font-size: 0.88rem; }
 .score-list li { display: flex; justify-content: space-between; padding: 0.1rem 0; }
 .score-list li .fools { color: var(--accent-dark); font-weight: 600; }
@@ -168,10 +230,11 @@ input, select {
 
 .center {
   position: absolute;
-  left: 50%;
+  /* Commence à droite de la zone de l'atout (largeur mesurée par app.js), jamais par-dessus. */
+  left: max(15%, calc(var(--tz-w, 150px) + 32px));
+  right: max(15%, 16px);
   top: 63%;
-  transform: translate(-50%, -50%);
-  width: min(70%, 900px);
+  transform: translateY(-50%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -287,8 +350,8 @@ input, select {
   .chat-panel { grid-column: span 2; }
 }
 @media (max-width: 900px) {
-  :root { --cw: 70px; --tw: 58px; }
-  .side { position: fixed; right: 0; top: 0; bottom: 0; z-index: 15; box-shadow: -6px 0 20px rgba(0,0,0,.4); transform: translateX(100%); transition: transform 0.2s; }
+  :root { --cw-base: 70px; --tw-base: 58px; }
+  .side { position: fixed; right: 0; top: 0; bottom: 0; z-index: 15; background: var(--bg); padding-left: 0.6rem; box-shadow: -6px 0 20px rgba(0,0,0,.4); transform: translateX(100%); transition: transform 0.2s; }
   .side.open { transform: none; }
   .lobby-grid { grid-template-columns: 1fr; }
   .chat-panel { grid-column: auto; }
@@ -297,7 +360,7 @@ input, select {
   #btn-side { display: none; }
 }
 @media (max-height: 760px) and (min-width: 901px) {
-  :root { --cw: 80px; --tw: 66px; }
+  :root { --cw-base: 80px; --tw-base: 66px; }
 }
 
 /* Zone de l'atout, à part du talon */

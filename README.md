@@ -34,7 +34,7 @@ Ouvre `godot/project.godot` dans **Godot 4.6** et lance le projet (F5). Si aucun
 
 **Jouer avec des amis à distance depuis Godot** : « Créer une partie en ligne » (accueil), ou « Jouer en ligne » dans le salon. Le serveur ouvre un tunnel Cloudflare gratuit (`cloudflared` doit être installé : `winget install --id Cloudflare.cloudflared`) et le salon affiche le lien `https://….trycloudflare.com/?room=CODE` à envoyer (bouton « Copier »). Seul le PC qui héberge le serveur peut ouvrir cet accès. Sans tunnel, le lien affiché est celui du réseau local (même Wi-Fi). `jouer-en-ligne.bat` reste disponible.
 
-**Échap** (ou le bouton **Menu**) ouvre le menu : continuer, options (volume, 70 % par défaut ; couper le son ; taille des cartes : petites, moyennes, grandes, très grandes ; tri de la main : par couleur ou par force ; plein écran), règles, crédits, quitter la partie, quitter le jeu. Dans la version web, le bouton « Tri » de la barre du haut change l'ordre de la main. La partie continue pendant que le menu est ouvert.
+**Échap** (ou le bouton **Menu**) ouvre le menu : continuer, options (volume, 70 % par défaut ; couper le son ; taille des cartes : petites, moyennes, grandes, très grandes ; tri de la main : par couleur ou par force ; plein écran), règles, crédits, quitter la partie, quitter le jeu. La version web a les mêmes réglages (bouton « Options » : volume, son coupé, taille des cartes, tri de la main, plein écran) et, ouverte sur le PC qui héberge le serveur, le même bouton « Jouer en ligne » dans le salon. La partie continue pendant que le menu est ouvert.
 
 Le champ **Serveur** accepte `localhost:3000`, une adresse `ws://…/ws`, ou directement le lien reçu (`https://….trycloudflare.com/?room=CODE`).
 
