@@ -334,12 +334,21 @@ func _make_theme() -> Theme:
 	t.set_color("font_color", "LineEdit", TEXT)
 	t.set_color("font_uneditable_color", "LineEdit", GOLD_LIGHT)
 	t.set_color("font_placeholder_color", "LineEdit", Color(1, 1, 1, 0.35))
+	var track := _sb(Color(0, 0, 0, 0.4), 4)
+	track.content_margin_top = 3
+	track.content_margin_bottom = 3
+	t.set_stylebox("slider", "HSlider", track)
+	t.set_stylebox("grabber_area", "HSlider", _sb(GOLD, 4))
+	t.set_stylebox("grabber_area_highlight", "HSlider", _sb(GOLD_LIGHT, 4))
+	t.set_icon("grabber", "HSlider", _svg_icon(GRABBER.replace("#f3c44f", "#f3c44f"), 1.0))
+	t.set_icon("grabber_highlight", "HSlider", _svg_icon(GRABBER.replace("#f3c44f", "#ffd97a"), 1.0))
 	t.set_color("font_color", "Label", TEXT)
 	t.set_color("default_color", "RichTextLabel", TEXT)
 	return t
 
 
 const CHECK_ON := """<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22"><rect x="1" y="1" width="20" height="20" rx="5" fill="#f3c44f"/><path d="M5.5 11.5l4 4 7-8.5" fill="none" stroke="#3a2a00" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>"""
+const GRABBER := """<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18"><circle cx="9" cy="9" r="7.5" fill="#f3c44f" stroke="#3a2a00" stroke-opacity=".5" stroke-width="1.5"/></svg>"""
 const CHECK_OFF := """<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22"><rect x="2" y="2" width="18" height="18" rx="4.5" fill="#000" fill-opacity=".25" stroke="#eef5ef" stroke-opacity=".75" stroke-width="2"/></svg>"""
 
 
@@ -744,6 +753,7 @@ func _build_game() -> void:
 	over_overlay.add_child(oc)
 	var op := PanelContainer.new()
 	op.custom_minimum_size = Vector2(440, 0)
+	op.add_theme_stylebox_override("panel", _window_style())
 	oc.add_child(op)
 	var ov := VBoxContainer.new()
 	ov.add_theme_constant_override("separation", 10)
@@ -808,9 +818,49 @@ func _build_rules() -> void:
 
 
 ## Fond sombre plein écran avec un panneau centré. Un clic à côté du panneau le ferme.
+## Style des fenêtres (menu, options, règles, crédits) : vert profond, liseré doré, ombre.
+func _window_style() -> StyleBoxFlat:
+	var st := _sb(Color("#0b2219"), 16, Color(GOLD, 0.4), 1, BG)
+	st.shadow_color = Color(0, 0, 0, 0.55)
+	st.shadow_size = 24
+	st.shadow_offset = Vector2(0, 8)
+	st.content_margin_left = 22
+	st.content_margin_right = 22
+	st.content_margin_top = 18
+	st.content_margin_bottom = 20
+	return st
+
+
+## Titre de fenêtre : texte doré, bouton de fermeture discret, trait doré dessous.
+func _window_head(v: VBoxContainer, title: String, close: Callable) -> void:
+	var head := HBoxContainer.new()
+	head.add_child(_label(title, 26, GOLD))
+	head.add_child(_spacer())
+	if close.is_valid():
+		var x := _button("✕", close)
+		x.flat = true
+		x.tooltip_text = "Fermer (Échap)"
+		x.add_theme_font_size_override("font_size", 18)
+		x.add_theme_color_override("font_color", MUTED)
+		x.add_theme_color_override("font_hover_color", Color.WHITE)
+		head.add_child(x)
+	v.add_child(head)
+	var line := ColorRect.new()
+	line.color = Color(GOLD, 0.35)
+	line.custom_minimum_size = Vector2(0, 1)
+	v.add_child(line)
+
+
+## Petit intertitre de section dans les options.
+func _section(text: String) -> Label:
+	var l := _label(text.to_upper(), 12, Color(GOLD, 0.8))
+	l.add_theme_constant_override("line_spacing", 0)
+	return l
+
+
 func _modal(width: float) -> Array:
 	var o := ColorRect.new()
-	o.color = Color(0, 0, 0, 0.6)
+	o.color = Color(0, 0, 0, 0.62)
 	o.set_anchors_preset(Control.PRESET_FULL_RECT)
 	o.visible = false
 	add_child(o)
@@ -821,6 +871,7 @@ func _modal(width: float) -> Array:
 	var p := PanelContainer.new()
 	p.custom_minimum_size = Vector2(width, 0)
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	p.add_theme_stylebox_override("panel", _window_style())
 	c.add_child(p)
 	o.gui_input.connect(func(e: InputEvent):
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and not p.get_global_rect().has_point(e.global_position):
@@ -847,6 +898,10 @@ func _build_pause() -> void:
 	pause_title = _label("Menu", 26, GOLD)
 	pause_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(pause_title)
+	var pl := ColorRect.new()
+	pl.color = Color(GOLD, 0.35)
+	pl.custom_minimum_size = Vector2(0, 1)
+	v.add_child(pl)
 	var note := _label("La partie continue pendant que le menu est ouvert.", 13, MUTED)
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -857,7 +912,9 @@ func _build_pause() -> void:
 	v.add_child(_menu_button("Crédits", func(): credits_overlay.visible = true))
 	pause_quit_btn = _menu_button("Menu principal", _back_to_home)
 	v.add_child(pause_quit_btn)
-	v.add_child(_menu_button("Quitter le jeu", _quit))
+	var qb := _menu_button("Quitter le jeu", _quit)
+	_style_button(qb, Color("#8e2e34"), Color.WHITE)
+	v.add_child(qb)
 
 
 func _open_pause() -> void:
@@ -879,11 +936,8 @@ func _build_options() -> void:
 	var m := _modal(460)
 	options_overlay = m[0]
 	var v: VBoxContainer = m[1]
-	var head := HBoxContainer.new()
-	head.add_child(_label("Options", 26, GOLD))
-	head.add_child(_spacer())
-	head.add_child(_button("Fermer", func(): options_overlay.visible = false))
-	v.add_child(head)
+	_window_head(v, "Options", func(): options_overlay.visible = false)
+	v.add_child(_section("Son"))
 	var vr := HBoxContainer.new()
 	vr.add_theme_constant_override("separation", 12)
 	vr.add_child(_label("Volume", 16))
@@ -908,9 +962,11 @@ func _build_options() -> void:
 		_apply_audio()
 		_save_config())
 	v.add_child(opt_mute)
+	v.add_child(_section("Affichage"))
 	v.add_child(_option_select("Taille des cartes", CARD_SIZES, card_size, func(i: int):
 		card_size = i
 		_apply_card_size()))
+	v.add_child(_section("Partie"))
 	var sorts := []
 	var cur := 0
 	for i in HAND_SORTS.size():
@@ -984,6 +1040,7 @@ func _text_overlay(title: String, text: String) -> Control:
 	var p := PanelContainer.new()
 	p.custom_minimum_size = Vector2(700, 580)
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	p.add_theme_stylebox_override("panel", _window_style())
 	c.add_child(p)
 	o.gui_input.connect(func(e: InputEvent):
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and not p.get_global_rect().has_point(e.global_position):
@@ -991,11 +1048,7 @@ func _text_overlay(title: String, text: String) -> Control:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	p.add_child(v)
-	var head := HBoxContainer.new()
-	head.add_child(_label(title, 26, GOLD))
-	head.add_child(_spacer())
-	head.add_child(_button("Fermer", func(): o.visible = false))
-	v.add_child(head)
+	_window_head(v, title, func(): o.visible = false)
 	var r := _rich()
 	r.scroll_following = false
 	r.add_theme_font_size_override("normal_font_size", 16)
@@ -2368,9 +2421,16 @@ func _autotest_step(delta: float) -> void:
 		_open_options()
 		_shot("9-options")
 		return
-	if pause_overlay.visible or options_overlay.visible:
+	if shots_taken.has("9-options") and not shots_taken.has("10-regles"):
+		options_overlay.visible = false
+		pause_overlay.visible = false
+		rules_overlay.visible = true
+		_shot("10-regles")
+		return
+	if pause_overlay.visible or options_overlay.visible or rules_overlay.visible:
 		pause_overlay.visible = false
 		options_overlay.visible = false
+		rules_overlay.visible = false
 		return
 	if not shots_taken.has("4-milieu") and (g.table.size() >= 4 or (int(g.version) >= 80 and g.table.size() >= 2)):
 		_shot("4-milieu")
