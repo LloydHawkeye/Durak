@@ -7,9 +7,11 @@
 - **Sons** : Kenney (https://kenney.nl), packs « Casino Audio », « Interface Sounds » et
   « Music Jingles », licence CC0.
 - **Moteur** : Godot Engine (https://godotengine.org), licence MIT.
-- **Serveur** : Node.js et la bibliothèque `ws` (licence MIT) ; tunnel Cloudflare
-  (`cloudflared`, licence Apache 2.0) pour jouer à distance.
+- **Jeu en ligne** : Epic Online Services, par l'extension EOSG de 3ddelano
+  (https://github.com/3ddelano/epic-online-services-godot, licence MIT). Epic, Epic Games et
+  Epic Online Services sont des marques d'Epic Games, Inc.
+- **Journal de diagnostic et module en ligne** : repris du jeu Tock (même auteur).
 - **Règles** : rassemblées d'après Pagat (John McLeod), Wikipédia (français et russe),
   Board Game Arena, Regles.com et d'autres sources (voir REGLES.md).
 
-Les mêmes crédits sont affichés dans les deux jeux (bouton « Crédits »).
+Les mêmes crédits sont affichés dans le jeu (bouton « Crédits »).

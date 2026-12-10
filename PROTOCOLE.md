@@ -1,17 +1,20 @@
-# Protocole client ⇄ serveur
+# Protocole joueur ⇄ hôte
 
-Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`, ou `wss://xxx.trycloudflare.com/ws` par le tunnel). Chaque message est un objet JSON avec un champ `t` (type). Le serveur est l'unique arbitre : il calcule les coups légaux de chaque joueur et les lui envoie. Le client renvoie seulement la **clé** du coup choisi. Le client web et le client Godot parlent exactement ce protocole.
+Le jeu de celui qui crée la partie l'**héberge** (`godot/scripts/host/`) : il est l'unique arbitre, calcule les coups légaux de chaque joueur et les lui envoie. Le joueur renvoie seulement la **clé** du coup choisi. Chaque message est un objet JSON avec un champ `t` (type).
 
-## Client → serveur
+- Le joueur de l'hôte lui parle directement, dans le même jeu (`Host.LocalConn`).
+- Les autres passent par **Epic Online Services** : connexion P2P (`EOSGMultiplayerPeer`, prise `durak`), par les relais d'Epic. Un paquet EOS fait au plus 1170 octets : chaque message est découpé en morceaux de 1100 octets, précédés d'un octet (1 : dernier morceau), et recollé à l'arrivée. Toutes les 2,5 s, l'invité envoie `ping` (l'hôte répond `pong`) ; 10 s sans rien recevoir et la connexion est tenue pour perdue (reconnexion).
+- **Annonce** : chaque partie hébergée est un salon EOS (seau `durak:1`) dont l'hôte est le seul membre. Attributs : `VER` (version du jeu en ligne), `CODE`, `PUB` (1 : publique, dans la liste), `HOST` (nom de l'hôte), `PLAYERS` (humains assis), `SEATS`, `STATUS` (`lobby`, `playing`, `finished`), `DECK`, `TRANSFER`. Rejoindre par code : recherche sur `CODE`, puis P2P avec le propriétaire du salon.
+
+## Joueur → hôte
 
 | `t` | Champs | Effet |
 |---|---|---|
 | `hello` | `clientId?`, `name?` | Premier message. `clientId` (8 à 64 caractères `[A-Za-z0-9_-]`) permet de retrouver sa place après une déconnexion. |
-| `create` | `name`, `options?` | Crée une partie privée ; le créateur en est l'hôte. |
+| `create` | `name`, `options?` | Crée une partie ; le créateur en est l'hôte. Refusé aux joueurs venus par Epic (on crée sa partie chez soi). |
 | `join` | `code`, `name` | Rejoint une partie par son code (5 caractères, majuscules ou non). |
 | `leave` | — | Quitte la partie (en cours de jeu, un bot prend la place). |
 | `rename` | `name` | Change de nom. |
-| `go_online` | — | Ouvre l'accès Internet (tunnel Cloudflare). Réservé aux connexions directes depuis le PC qui héberge le serveur. L'état arrive dans `room.tunnel`, le lien dans `room.publicUrl`. |
 | `sit` | `seat` | Prend une place libre ou celle d'un bot (dans le salon), ou la place d'un bot (en cours de partie). |
 | `add_bot` / `clear_seat` | `seat` | Hôte, dans le salon : ajoute un bot ou libère une place. |
 | `bot_level` | `seat`, `level` (`easy`, `normal`, `hard`) | Hôte : niveau d'un bot. |
@@ -20,18 +23,19 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`, ou `wss://xxx.t
 | `to_lobby` | — | Hôte, partie terminée : retour au salon. |
 | `act` | `key` | Joue le coup dont la clé figure dans `me.actions`. |
 | `chat` | `text` | Message dans la discussion. |
-| `ping` | `ts?` | Le serveur répond `pong`. |
+| `ping` | `ts?` | L'hôte répond `pong`. |
 
-## Serveur → client
+## Hôte → joueur
 
 | `t` | Contenu |
 |---|---|
-| `welcome` | `clientId` (à conserver), `name`, `roomCode` (ou `null`), `publicUrl` (adresse du tunnel ou `null`). |
+| `welcome` | `clientId` (à conserver), `name`, `roomCode` (ou `null`). |
 | `state` | `room`, `game` (ou `null` dans le salon) et `me` (ou `null` pour un spectateur). Envoyé à chaque changement. |
 | `chat` | `message: {from, seat, text, ts, system?}` |
 | `chat_history` | `messages: [...]` |
 | `error` | `message` (en français, à afficher tel quel). |
 | `left` | On a bien quitté la partie. |
+| `closed` | `message` : l'hôte a arrêté la partie (ou fermé son jeu). Retour à l'accueil, sans reconnexion. |
 
 ### `room`
 
@@ -42,8 +46,6 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`, ou `wss://xxx.t
                "throwIn": "neighbours", "firstBoutFive": false,
                "twoTrumps": true, "nextStart": "left_of_fool" },
   "youAreHost": true, "yourSeat": 0,
-  "publicUrl": "https://xxx.trycloudflare.com" | null, "lanUrls": ["http://192.168.1.20:3000"],
-  "tunnel": { "state": "starting" | "on" | "error", "message": "…" | null } | null,   // accès Internet
   "gamesPlayed": 2,
   "seats": [ { "kind": "human" | "bot" | "empty", "name": "Olga", "connected": true,
                "isYou": true, "isHost": true, "autopilot": false, "level": "normal", "fools": 1 } ],
@@ -98,8 +100,3 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`, ou `wss://xxx.t
 ```
 
 Les cartes sont notées `rang + couleur` : rangs `2 … 10 J Q K A`, couleurs `S` (pique), `H` (cœur), `D` (carreau), `C` (trèfle).
-
-## HTTP
-
-- `GET /` : le client web (`?room=CODE` rejoint directement la partie).
-- `GET /health` : renvoie `ok`.

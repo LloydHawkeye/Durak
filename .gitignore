@@ -2,3 +2,10 @@ node_modules/
 godot/.godot/
 *.log
 build/
+# Extension EOSG (Epic Online Services pour Godot) : installée par tools/installer-eos.ps1, pas versionnée
+godot/addons/epic-online-services-godot/
+epic-online-services-godot-*.zip
+EOS-SDK-*.zip
+# Identifiants Epic Online Services du jeu : à ne jamais publier (voir godot/scripts/online/eos_credentials.example.gd)
+godot/scripts/online/eos_credentials.gd
+godot/scripts/online/eos_credentials.gd.uid

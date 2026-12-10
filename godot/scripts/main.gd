@@ -1,21 +1,27 @@
-## Client Godot du Durak : écrans accueil / salon / partie. Il se connecte au serveur Node
-## (dossier ../server, en local ou par le lien cloudflared) : même protocole que le client web,
-## les joueurs web et Godot peuvent être à la même table.
+## Jeu du Durak : écrans accueil / salon / partie. Une partie est hébergée par le jeu de celui qui la crée
+## (Host : règles, bots, salons) ; les autres joueurs la rejoignent par Epic Online Services (Online, Net).
 ## Toute l'interface est construite en code pour rester lisible sans l'éditeur.
 ##
 ## Arguments utiles (après « -- ») :
-##   --server=ws://hote:3000/ws    serveur à utiliser (un lien https://….trycloudflare.com marche aussi)
 ##   --name=Olga                   nom du joueur
 ##   --fresh-id                    nouvel identifiant (plusieurs fenêtres sur un même PC)
-##   --autotest [--players=4] [--shots=dossier] [--options=podkidnoy,all,deck36,oneTrump,firstBoutFive] [--take] [--join=CODE]
-##                                 partie automatique de test, avec captures d'écran
-##                                 (--join : rejoint une partie existante au lieu d'en créer une)
+##   --eos-cache=b                 cache Epic à part (deux jeux sur un même PC)
+##   --autotest [--players=4] [--shots=dossier] [--options=podkidnoy,all,deck36,oneTrump,firstBoutFive] [--take]
+##                                 partie automatique de test contre des bots, avec captures d'écran
+##     --online [--guests=1] [--private]   la partie est annoncée chez Epic (et attend N invités avant de lancer)
+##     --join=CODE                         rejoint une partie en ligne par son code
+##     --home                              capture de l'accueil seulement
+##   --bot-delay=1000              pause des bots, en millisecondes (tests)
 extends Control
 
 const CardView = preload("res://scripts/card_view.gd")
+const Journal = preload("res://scripts/journal.gd")
 
 const CONFIG_PATH := "user://durak.cfg"
-const DEFAULT_SERVER := "ws://localhost:3000/ws"
+## Partie introuvable juste après sa création : elle met quelques secondes à apparaître chez Epic.
+const FIND_RETRY_MS := 12000
+const JOIN_TIMEOUT_MS := 40000
+const GAMES_REFRESH_MS := 10000
 const RATIO := 349.0 / 240.0
 const BASE_CW := 92.0 # carte de la main, taille « moyennes »
 const BASE_TW := 82.0 # carte de la table
@@ -61,7 +67,6 @@ const OPTION_FIELDS := [
 # --- connexion et état reçu du serveur
 var client_id := ""
 var player_name := ""
-var server_url := DEFAULT_SERVER
 var fresh_id := false
 var room: Dictionary = {}
 var game: Dictionary = {}
@@ -74,8 +79,14 @@ var card_size := 1 # indice dans CARD_SIZES
 var hand_sort := "suit"
 var CW := BASE_CW
 var TW := BASE_TW
-var server_pid := -1 # serveur Node lancé par le jeu (jeu en local)
-var want_online := false # « Jouer en ligne » : ouvrir l'accès Internet dès que le salon est créé
+var hosting := false # ce jeu héberge la partie où l'on est (les autres joueurs arrivent par Epic)
+var online_public := true # partie annoncée dans la liste des parties publiques
+var want_ad := false # annoncer la partie chez Epic dès que son code est connu
+var online_busy := false # recherche d'une partie en cours
+var online_info := "" # ce qui se passe (recherche, connexion…), à l'accueil
+var join_deadline := 0 # rejoindre : abandon si l'hôte reste injoignable
+var games_refresh_at := 0
+var games: Array = []
 
 # --- état de l'interface
 var screen := ""
@@ -98,19 +109,27 @@ var shots_dir := ""
 var shots_taken := {}
 var auto_started := false
 var auto_timer := 0.0
-var auto_online := false # --online : ouvre l'accès Internet et attend le lien avant de lancer
+var auto_online := false # --online : la partie est annoncée chez Epic (sinon : partie contre des bots, sans Epic)
+var auto_guests := 0 # --guests=N : attendre N joueurs venus par Epic avant de lancer
+var auto_private := false # --private : partie privée (trouvée par son code seulement)
+var auto_code_printed := false
+var auto_home := false # --home : capture de l'accueil, puis on quitte
 var auto_take := false # --take : le testeur prend tout (pour voir une très grosse main)
 
 # --- noeuds
 var screens := {}
 var home_name: LineEdit
-var home_server: LineEdit
 var home_code: LineEdit
-var conn_label: Label
+var home_private: CheckBox
+var home_status: Label
+var home_retry: Button
+var home_games: VBoxContainer
+var home_games_btn: Button
 var lobby_code: Label
 var lobby_link: LineEdit
 var lobby_hint: Label
-var lobby_online_btn: Button
+var lobby_private: CheckBox
+var lobby_retry: Button
 var lobby_seats: VBoxContainer
 var lobby_options: VBoxContainer
 var lobby_opt_note: Label
@@ -155,6 +174,8 @@ var pass_btn: Button
 func _ready() -> void:
 	_load_config()
 	_parse_args()
+	if not autotest:
+		Journal.start("fr")
 	theme = _make_theme()
 	_load_sounds()
 	_apply_audio()
@@ -165,12 +186,22 @@ func _ready() -> void:
 	Net.connected.connect(_on_connected)
 	Net.disconnected.connect(_on_disconnected)
 	Net.message_received.connect(_on_message)
+	Online.changed.connect(_on_online_changed)
+	Online.games_listed.connect(_on_games_listed)
 	_show_screen("home")
-	Net.connect_to(server_url)
-	_render_conn()
-	# Personne ne répond à l'adresse locale : le jeu lance lui-même le serveur.
-	get_tree().create_timer(1.2).timeout.connect(_boot_server_check)
-	if autotest:
+	# Connexion à Epic dès l'accueil : la liste des parties publiques arrive plus vite.
+	if not autotest or auto_online or auto_join != "":
+		Online.start()
+	_render_home_status()
+	if autotest and auto_home:
+		get_tree().create_timer(4.0).timeout.connect(func():
+			await _shot("0-accueil")
+			_autotest_finish(0, "accueil"))
+	elif autotest:
+		if auto_join != "":
+			_join_online.call_deferred(auto_join, "")
+		else:
+			_on_create.call_deferred()
 		get_tree().create_timer(300.0).timeout.connect(func(): _autotest_finish(1, "délai dépassé"))
 		if shots_dir != "":
 			DirAccess.make_dir_recursive_absolute(shots_dir)
@@ -178,9 +209,7 @@ func _ready() -> void:
 
 func _parse_args() -> void:
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--server="):
-			server_url = _normalize_server(a.substr(9))[0]
-		elif a.begins_with("--name="):
+		if a.begins_with("--name="):
 			player_name = a.substr(7)
 		elif a == "--fresh-id":
 			fresh_id = true
@@ -201,6 +230,12 @@ func _parse_args() -> void:
 			card_size = clampi(int(a.substr(8)), 0, CARD_SIZES.size() - 1)
 		elif a == "--online":
 			auto_online = true
+		elif a.begins_with("--guests="):
+			auto_guests = maxi(0, int(a.substr(9)))
+		elif a == "--private":
+			auto_private = true
+		elif a == "--home":
+			auto_home = true
 		elif a == "--sort=rank":
 			hand_sort = "rank"
 		elif a == "--take":
@@ -214,7 +249,7 @@ func _load_config() -> void:
 	if cfg.load(CONFIG_PATH) == OK:
 		client_id = cfg.get_value("player", "client_id", "")
 		player_name = cfg.get_value("player", "name", "")
-		server_url = cfg.get_value("net", "server", DEFAULT_SERVER)
+		online_public = bool(cfg.get_value("net", "public", true))
 		muted = cfg.get_value("audio", "muted", false)
 		volume = clampf(float(cfg.get_value("audio", "volume", 0.7)), 0.0, 1.0)
 		fullscreen = bool(cfg.get_value("video", "fullscreen", false))
@@ -228,38 +263,13 @@ func _save_config() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("player", "client_id", client_id)
 	cfg.set_value("player", "name", player_name)
-	cfg.set_value("net", "server", server_url)
+	cfg.set_value("net", "public", online_public)
 	cfg.set_value("audio", "muted", muted)
 	cfg.set_value("audio", "volume", volume)
 	cfg.set_value("video", "fullscreen", fullscreen)
 	cfg.set_value("video", "card_size", card_size)
 	cfg.set_value("game", "hand_sort", hand_sort)
 	cfg.save(CONFIG_PATH)
-
-
-## Accepte « localhost:3000 », « ws://…/ws », ou le lien reçu « https://xxx.trycloudflare.com/?room=CODE ».
-## Renvoie [adresse WebSocket, code de partie trouvé dans le lien ou ""].
-func _normalize_server(text: String) -> Array:
-	var t := text.strip_edges()
-	var code := ""
-	var q := t.find("room=")
-	if q >= 0:
-		code = t.substr(q + 5).split("&")[0].to_upper()
-	if q >= 0 or t.find("?") >= 0:
-		t = t.split("?")[0]
-	if t == "":
-		return [DEFAULT_SERVER, code]
-	if t.begins_with("https://"):
-		t = "wss://" + t.substr(8)
-	elif t.begins_with("http://"):
-		t = "ws://" + t.substr(7)
-	elif not (t.begins_with("ws://") or t.begins_with("wss://")):
-		t = ("wss://" if t.find("trycloudflare.com") >= 0 else "ws://") + t
-	var scheme_end := t.find("://") + 3
-	var host_path := t.substr(scheme_end)
-	var slash := host_path.find("/")
-	var host := host_path if slash < 0 else host_path.substr(0, slash)
-	return [t.substr(0, scheme_end) + host + "/ws", code]
 
 
 # ============================================================================ thème
@@ -454,15 +464,19 @@ func _build_home() -> void:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	s.add_child(center)
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(460, 0)
+	panel.custom_minimum_size = Vector2(880, 0)
 	center.add_child(panel)
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 26)
+	panel.add_child(cols)
+	# Colonne de gauche : créer ou rejoindre
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
-	panel.add_child(v)
-	var title := _label("Durak", 52, GOLD)
-	v.add_child(title)
+	v.custom_minimum_size = Vector2(400, 0)
+	cols.add_child(v)
+	v.add_child(_label("Durak", 52, GOLD))
 	v.add_child(_label("LE JEU DU FOU", 14, MUTED))
-	var lead := _label("Le dernier à garder des cartes est le durak. Joue avec tes amis en partageant un code.", 15)
+	var lead := _label("Le dernier à garder des cartes est le durak. Joue en ligne avec tes amis : crée une partie ou rejoins-en une.", 15)
 	lead.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(lead)
 	v.add_child(_label("Ton nom", 14, MUTED))
@@ -471,20 +485,16 @@ func _build_home() -> void:
 	home_name.placeholder_text = "Ton nom"
 	home_name.text = player_name
 	v.add_child(home_name)
-	v.add_child(_label("Serveur (ou lien reçu d'un ami)", 14, MUTED))
-	home_server = LineEdit.new()
-	home_server.text = server_url
-	home_server.placeholder_text = "https://….trycloudflare.com/?room=CODE"
-	home_server.text_submitted.connect(func(_t): _apply_server_field())
-	home_server.focus_exited.connect(_apply_server_field)
-	v.add_child(home_server)
 	var create := _button("Créer une partie", _on_create)
 	_style_button(create, GOLD)
 	create.add_theme_font_size_override("font_size", 18)
 	v.add_child(create)
-	var online := _button("Créer une partie en ligne (amis à distance)", _on_create_online)
-	online.tooltip_text = "Ouvre un accès Internet gratuit (tunnel Cloudflare) et donne un lien à envoyer à tes amis."
-	v.add_child(online)
+	home_private = CheckBox.new()
+	home_private.text = "Partie privée (seulement avec le code)"
+	home_private.button_pressed = not online_public
+	home_private.tooltip_text = "Une partie privée n'apparaît pas dans la liste des parties publiques : tes amis entrent son code."
+	v.add_child(home_private)
+	v.add_child(_label("Rejoindre avec un code", 14, MUTED))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	home_code = LineEdit.new()
@@ -496,9 +506,17 @@ func _build_home() -> void:
 	row.add_child(home_code)
 	row.add_child(_button("Rejoindre", _on_join))
 	v.add_child(row)
-	conn_label = _label("", 13, MUTED)
-	conn_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(conn_label)
+	var st := HBoxContainer.new()
+	st.add_theme_constant_override("separation", 8)
+	home_status = _label("", 13, MUTED)
+	home_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	home_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	st.add_child(home_status)
+	home_retry = _button("Réessayer", func(): Online.start())
+	home_retry.visible = false
+	st.add_child(home_retry)
+	v.add_child(st)
+	v.add_child(_spacer())
 	var links := HBoxContainer.new()
 	links.add_theme_constant_override("separation", 8)
 	links.add_child(_button("Les règles", func(): rules_overlay.visible = true))
@@ -507,6 +525,36 @@ func _build_home() -> void:
 	links.add_child(_spacer())
 	links.add_child(_button("Quitter le jeu", _quit))
 	v.add_child(links)
+	# Colonne de droite : parties publiques
+	var sep := ColorRect.new()
+	sep.color = Color(GOLD, 0.25)
+	sep.custom_minimum_size = Vector2(1, 0)
+	cols.add_child(sep)
+	var r := VBoxContainer.new()
+	r.add_theme_constant_override("separation", 10)
+	r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cols.add_child(r)
+	var rh := HBoxContainer.new()
+	var rt := _label("Parties publiques", 22, GOLD)
+	rt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rh.add_child(rt)
+	home_games_btn = _button("Actualiser", _refresh_games)
+	rh.add_child(home_games_btn)
+	r.add_child(rh)
+	var line := ColorRect.new()
+	line.color = Color(GOLD, 0.35)
+	line.custom_minimum_size = Vector2(0, 1)
+	r.add_child(line)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 380)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	r.add_child(scroll)
+	home_games = VBoxContainer.new()
+	home_games.add_theme_constant_override("separation", 6)
+	home_games.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(home_games)
+	_render_games()
 
 
 func _build_lobby() -> void:
@@ -535,22 +583,36 @@ func _build_lobby() -> void:
 	head.add_child(_button("Menu", _open_pause))
 	v1.add_child(head)
 	var share := HBoxContainer.new()
-	share.add_child(_label("Lien à envoyer :", 14, MUTED))
+	share.add_theme_constant_override("separation", 8)
+	share.add_child(_label("Code à donner à tes amis :", 14, MUTED))
 	lobby_link = LineEdit.new()
 	lobby_link.editable = false
+	lobby_link.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lobby_link.add_theme_font_size_override("font_size", 20)
 	lobby_link.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	share.add_child(lobby_link)
 	share.add_child(_button("Copier", func():
 		DisplayServer.clipboard_set(lobby_link.text)
-		_toast("Lien copié !")))
+		_toast("Code copié !")))
 	v1.add_child(share)
-	lobby_online_btn = _button("Jouer en ligne : ouvrir l'accès Internet", _go_online)
-	_style_button(lobby_online_btn, GOLD)
-	lobby_online_btn.tooltip_text = "Tunnel Cloudflare gratuit : donne un lien https:// à envoyer à tes amis, où qu'ils soient."
-	v1.add_child(lobby_online_btn)
+	lobby_private = CheckBox.new()
+	lobby_private.text = "Partie privée (pas dans la liste des parties publiques)"
+	lobby_private.toggled.connect(func(on: bool):
+		online_public = not on
+		_save_config()
+		Online.set_public(online_public)
+		_render_lobby_online())
+	v1.add_child(lobby_private)
+	var hr := HBoxContainer.new()
+	hr.add_theme_constant_override("separation", 8)
 	lobby_hint = _label("", 13, MUTED)
 	lobby_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v1.add_child(lobby_hint)
+	lobby_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hr.add_child(lobby_hint)
+	lobby_retry = _button("Réessayer", func(): _prepare_online_host())
+	lobby_retry.visible = false
+	hr.add_child(lobby_retry)
+	v1.add_child(hr)
 	v1.add_child(_label("Places", 18, GOLD))
 	lobby_seats = VBoxContainer.new()
 	lobby_seats.add_theme_constant_override("separation", 6)
@@ -920,6 +982,8 @@ func _build_pause() -> void:
 func _open_pause() -> void:
 	pause_title.text = "Partie en cours" if screen == "game" else "Salon"
 	pause_quit_btn.text = "Quitter la partie (menu principal)" if screen == "game" else "Quitter le salon (menu principal)"
+	if hosting and Host.guests_connected(client_id) > 0:
+		pause_quit_btn.text = "Arrêter la partie pour tous (menu principal)"
 	pause_overlay.visible = true
 	pause_overlay.move_to_front()
 	for o in [rules_overlay, credits_overlay, options_overlay]:
@@ -929,7 +993,46 @@ func _open_pause() -> void:
 
 func _back_to_home() -> void:
 	pause_overlay.visible = false
-	_send({"t": "leave"})
+	_leave_game()
+
+
+## Quitter la partie. L'hôte arrête la partie pour tout le monde (les autres joueurs sont prévenus et reviennent à
+## l'accueil) ; un invité rend sa place (un bot la prend si la partie est en cours).
+func _leave_game() -> void:
+	if hosting:
+		_stop_hosting("L'hôte a quitté la partie.")
+	elif Net.is_open():
+		_send({"t": "leave"})
+	else:
+		_reset_to_home()
+
+
+func _stop_hosting(message: String) -> void:
+	hosting = false
+	want_ad = false
+	if Host.mgr != null and Host.mgr.notify_closed(message) > 1:
+		await get_tree().create_timer(0.8).timeout # le temps que le message parte chez les autres
+	Online.host_stop()
+	Host.stop()
+	Net.disconnect_from_server()
+	_reset_to_home()
+
+
+func _reset_to_home() -> void:
+	room = {}
+	game = {}
+	me = {}
+	last_room_json = ""
+	last_version = 0
+	over_state = 0
+	over_overlay.visible = false
+	pending_msg = {}
+	join_deadline = 0
+	lobby_chat.clear()
+	game_chat.clear()
+	_show_screen("home")
+	_render_home_status()
+	_refresh_games()
 
 
 func _build_options() -> void:
@@ -1087,7 +1190,7 @@ Programmation : LloydHawkeye, avec l'aide de Claude (Anthropic).
 
 [b]Moteur[/b] : Godot Engine ([url=https://godotengine.org]godotengine.org[/url]), licence MIT.
 
-[b]Serveur[/b] : Node.js et la bibliothèque ws (licence MIT). Pour jouer à distance : tunnel Cloudflare (cloudflared, licence Apache 2.0).
+[b]Jeu en ligne[/b] : Epic Online Services, par l'extension EOSG de 3ddelano ([url=https://github.com/3ddelano/epic-online-services-godot]github.com/3ddelano/epic-online-services-godot[/url]), licence MIT. Connexion anonyme, sans compte Epic ; les messages passent par les relais d'Epic. Epic, Epic Games et Epic Online Services sont des marques d'Epic Games, Inc.
 
 [b]Règles[/b] : rassemblées d'après Pagat (John McLeod), Wikipédia (français et russe), Board Game Arena, Regles.com et d'autres sources (détail dans REGLES.md)."""
 
@@ -1178,73 +1281,9 @@ func _apply_audio() -> void:
 
 
 # ============================================================================ réseau
-func _is_local_url(u: String) -> bool:
-	return u.find("://localhost") >= 0 or u.find("://127.0.0.1") >= 0
-
-
-func _boot_server_check() -> void:
-	if not Net.is_open() and not autotest:
-		_start_local_server()
-
-
-## Dossier `server` du projet : à côté du dossier `godot` (éditeur) ou de l'exécutable.
-func _server_dir() -> String:
-	var exe_dir := OS.get_executable_path().get_base_dir()
-	for d in [ProjectSettings.globalize_path("res://").path_join("../server"), exe_dir.path_join("server"), exe_dir.path_join("../server")]:
-		var dir: String = str(d).simplify_path()
-		if FileAccess.file_exists(dir.path_join("src/server.js")):
-			return dir
-	return ""
-
-
-## Lance le serveur Node du jeu en arrière-plan (sans fenêtre). Il s'arrête quand on quitte le jeu.
-func _start_local_server() -> bool:
-	if server_pid > 0 and OS.is_process_running(server_pid):
-		return true
-	if not _is_local_url(server_url):
-		return false
-	var dir := _server_dir()
-	if dir == "":
-		conn_label.text = "Serveur introuvable : lance jouer-en-local.bat, ou colle le lien reçu d'un ami."
-		return false
-	if not DirAccess.dir_exists_absolute(dir.path_join("node_modules/ws")):
-		conn_label.text = "Le serveur n'est pas encore installé : lance une fois jouer-en-local.bat."
-		return false
-	var m := RegEx.create_from_string(":(\\d+)/").search(server_url)
-	OS.set_environment("PORT", m.get_string(1) if m else "3000")
-	server_pid = OS.create_process("node", [dir.path_join("src/server.js")])
-	if server_pid <= 0:
-		server_pid = -1
-		conn_label.text = "Node.js est introuvable : installe-le depuis nodejs.org, ou colle le lien reçu d'un ami."
-		return false
-	_render_conn()
-	get_tree().create_timer(0.8).timeout.connect(_reconnect_if_closed)
-	return true
-
-
-func _reconnect_if_closed() -> void:
-	if not Net.is_open():
-		Net.connect_to(server_url)
-
-
-func _stop_local_server() -> void:
-	if server_pid > 0:
-		if OS.get_name() == "Windows":
-			# /T : arrête aussi les processus lancés par le serveur (le tunnel cloudflared).
-			OS.execute("taskkill", ["/PID", str(server_pid), "/T", "/F"])
-		else:
-			OS.kill(server_pid)
-		server_pid = -1
-
-
 func _quit() -> void:
-	_stop_local_server()
-	get_tree().quit()
-
-
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
-		_stop_local_server()
+	# Online prévient les invités et retire l'annonce de la partie avant de quitter.
+	Online.quit_game()
 
 
 func _send(msg: Dictionary) -> void:
@@ -1252,19 +1291,84 @@ func _send(msg: Dictionary) -> void:
 		_toast("Pas connecté au serveur.")
 
 
-func _render_conn() -> void:
-	if Net.is_open() and server_pid > 0:
-		conn_label.text = "Serveur lancé par le jeu (il s'arrête quand tu quittes). Pour des amis à distance : « Créer une partie en ligne »."
-	elif Net.is_open():
-		conn_label.text = "Connecté à %s" % Net.url
-	elif server_pid > 0:
-		conn_label.text = "Démarrage du serveur local…"
-	else:
-		conn_label.text = "Connexion à %s…" % Net.url
+## Ligne d'état de l'accueil : connexion à Epic, ou ce qui se passe (recherche d'une partie…).
+func _render_home_status() -> void:
+	home_status.remove_theme_color_override("font_color")
+	home_retry.visible = false
+	if online_info != "":
+		home_status.text = online_info
+		return
+	match Online.state:
+		"off":
+			home_status.text = Online.error + " Tu peux jouer contre des bots."
+			home_status.add_theme_color_override("font_color", Color("#ff9a9a"))
+		"idle", "starting":
+			home_status.text = "Connexion à Epic Online Services…"
+		"failed":
+			home_status.text = Online.error
+			home_status.add_theme_color_override("font_color", Color("#ff9a9a"))
+			home_retry.visible = true
+		_:
+			home_status.text = "Connecté au jeu en ligne (Epic Online Services)."
+	if home_games_btn:
+		home_games_btn.disabled = not Online.is_ready() or Online.listing
+
+
+func _on_online_changed() -> void:
+	_render_home_status()
+	if screen == "lobby":
+		_render_lobby_online()
+	_check_ad()
+	if screen == "home" and Online.is_ready() and games_refresh_at == 0:
+		_refresh_games()
+
+
+func _on_games_listed(list: Array) -> void:
+	games = list
+	_render_games()
+
+
+func _refresh_games() -> void:
+	games_refresh_at = Time.get_ticks_msec() + GAMES_REFRESH_MS
+	if Online.is_ready():
+		Online.list_public_async()
+
+
+func _render_games() -> void:
+	for c in home_games.get_children():
+		c.queue_free()
+	if games.is_empty():
+		var t := "Aucune partie publique pour l'instant. Crée la tienne !" if Online.is_ready() else "La liste des parties apparaît une fois connecté au jeu en ligne."
+		var l := _label(t, 14, MUTED)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		home_games.add_child(l)
+		return
+	for g in games:
+		var row := PanelContainer.new()
+		var rs := _sb(Color(1, 1, 1, 0.06), 10, Color(1, 1, 1, 0.1), 1, _flat(PANEL_BG, BG))
+		rs.set_content_margin_all(8)
+		row.add_theme_stylebox_override("panel", rs)
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 10)
+		row.add_child(h)
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.add_child(_label("Partie de %s" % str(g.host), 16))
+		var details := "%d / %d joueurs · %d cartes%s" % [int(g.players), int(g.seats), int(g.deck), " · transfert" if g.transfer else ""]
+		info.add_child(_label(details, 13, MUTED))
+		h.add_child(info)
+		if str(g.status) == "lobby":
+			var b := _button("Rejoindre", func(): _join_online(str(g.code), str(g.owner)))
+			_style_button(b, GOLD)
+			h.add_child(b)
+		else:
+			var b2 := _button("Regarder", func(): _join_online(str(g.code), str(g.owner)))
+			b2.tooltip_text = "Partie en cours : tu la regardes, et tu peux prendre la place d'un bot."
+			h.add_child(b2)
+		home_games.add_child(row)
 
 
 func _on_connected() -> void:
-	_render_conn()
 	var hello := {"t": "hello", "name": player_name}
 	if client_id != "":
 		hello["clientId"] = client_id
@@ -1272,25 +1376,8 @@ func _on_connected() -> void:
 
 
 func _on_disconnected() -> void:
-	_render_conn()
 	if screen != "home":
 		_toast("Connexion perdue, reconnexion…")
-
-
-func _apply_server_field() -> bool:
-	var parsed := _normalize_server(home_server.text)
-	if parsed[1] != "":
-		home_code.text = parsed[1]
-	home_server.text = parsed[0]
-	if parsed[0] != server_url or not Net.is_open():
-		var changed: bool = parsed[0] != Net.url
-		server_url = parsed[0]
-		_save_config()
-		if changed:
-			Net.connect_to(server_url)
-			_render_conn()
-			return true
-	return false
 
 
 func _read_name() -> bool:
@@ -1304,50 +1391,108 @@ func _read_name() -> bool:
 	return true
 
 
-func _request(msg: Dictionary) -> void:
-	# Si l'adresse du serveur vient de changer, le message part dès que la connexion est prête.
-	if _apply_server_field() or not Net.is_open():
-		pending_msg = msg
-		if not Net.is_open() and _is_local_url(server_url):
-			_start_local_server()
-		_toast("Connexion au serveur…")
-	else:
-		_send(msg)
-
-
+## Créer une partie : ce jeu l'héberge, et l'annonce chez Epic dès que son code est connu (publique : dans la liste ;
+## privée : trouvée par son code). Les places vides sont prises par des bots.
 func _on_create() -> void:
-	if _read_name():
-		_request({"t": "create", "name": player_name})
-
-
-func _on_create_online() -> void:
-	if not _read_name():
+	if online_busy or (not autotest and not _read_name()):
 		return
-	_apply_server_field()
-	if not _is_local_url(server_url):
-		_toast("Le jeu en ligne s'ouvre depuis ton propre serveur : vide le champ « Serveur » (ou mets localhost:3000).")
+	if hosting and Host.is_running():
 		return
-	want_online = true
-	_request({"t": "create", "name": player_name})
+	if not autotest:
+		online_public = not home_private.button_pressed
+		_save_config()
+	else:
+		online_public = not auto_private
+	Net.disconnect_from_server()
+	hosting = true
+	want_ad = true
+	var msg := {"t": "create", "name": player_name}
+	if autotest:
+		msg["options"] = _auto_create_options()
+	pending_msg = msg
+	Net.eos_code = ""
+	Net.connect_local()
+	if not autotest or auto_online:
+		_prepare_online_host()
 
 
-## Demande au serveur (lancé sur ce PC) d'ouvrir l'accès Internet : il renvoie le lien à partager.
-func _go_online() -> void:
-	if not _is_local_url(Net.url):
-		_toast("Seul l'ordinateur qui héberge la partie peut ouvrir l'accès Internet.")
+## Ouvre la porte P2P de l'hôte (connexion à Epic d'abord) ; l'annonce suit (_check_ad).
+func _prepare_online_host() -> void:
+	if not Online.available() or not hosting:
+		_render_lobby_online()
 		return
-	_send({"t": "go_online"})
+	if not await Online.ensure_ready_async():
+		_render_lobby_online()
+		return
+	if not hosting:
+		return
+	if not Online.host_start():
+		_toast(Online.error)
+	_check_ad()
+	_render_lobby_online()
+
+
+## La partie hébergée ici a son code : on l'annonce chez Epic.
+func _check_ad() -> void:
+	if not want_ad or not hosting or room.is_empty() or not room.get("youAreHost", false) or not Online.is_hosting():
+		return
+	want_ad = false
+	Online.advertise(str(room.code), online_public)
 
 
 func _on_join() -> void:
 	if not _read_name():
 		return
-	_apply_server_field()
 	var code := home_code.text.strip_edges().to_upper()
-	if code == "":
-		_toast("Entre le code de la partie.")
+	if code.length() != 5:
+		_toast("Entre le code de la partie (5 caractères).")
+		home_code.grab_focus()
 		return
-	_request({"t": "join", "code": code, "name": player_name})
+	_join_online(code, "")
+
+
+## Rejoint la partie en ligne `code` : cherche son hôte chez Epic (sauf s'il est déjà connu, depuis la liste),
+## puis s'y connecte en P2P (Net, adresse eos://…).
+func _join_online(code: String, owner: String) -> void:
+	if online_busy:
+		return
+	if not autotest and not _read_name():
+		return
+	if not Online.available():
+		_toast(Online.error)
+		return
+	online_busy = true
+	online_info = "Recherche de la partie %s…" % code
+	_render_home_status()
+	if owner == "":
+		var t0 := Time.get_ticks_msec()
+		var g := {}
+		while true:
+			g = await Online.find_code_async(code)
+			if not g.has("error") or not g.get("retry", true) or not Online.is_ready() or Time.get_ticks_msec() - t0 > FIND_RETRY_MS:
+				break
+			await get_tree().create_timer(2.0).timeout
+		if g.has("error"):
+			online_busy = false
+			online_info = ""
+			_render_home_status()
+			_toast(str(g["error"]))
+			if autotest:
+				_autotest_finish(1, "partie en ligne introuvable : " + str(g["error"]))
+			return
+		owner = str(g["owner"])
+	online_busy = false
+	online_info = "Connexion à la partie %s…" % code
+	_render_home_status()
+	if autotest:
+		print("[autotest] partie en ligne %s trouvée : connexion P2P à son hôte" % code)
+	if hosting:
+		await _stop_hosting("L'hôte a quitté la partie.")
+	hosting = false
+	Net.eos_code = code
+	pending_msg = {"t": "join", "code": code, "name": player_name}
+	join_deadline = Time.get_ticks_msec() + JOIN_TIMEOUT_MS
+	Net.connect_to(Net.EOS_SCHEME + owner)
 
 
 func _on_message(msg: Dictionary) -> void:
@@ -1361,24 +1506,6 @@ func _on_message(msg: Dictionary) -> void:
 			if not pending_msg.is_empty() and msg.get("roomCode") == null:
 				Net.send_msg(pending_msg)
 			pending_msg = {}
-			if autotest and auto_join != "" and msg.get("roomCode") == null:
-				auto_started = true
-				Net.send_msg({"t": "join", "code": auto_join, "name": player_name})
-			elif autotest and not auto_started and msg.get("roomCode") == null:
-				var opts := {"players": auto_players}
-				if auto_options != "":
-					for o in auto_options.split(","):
-						if o == "podkidnoy":
-							opts["transfer"] = false
-						elif o == "all":
-							opts["throwIn"] = "all"
-						elif o == "deck36":
-							opts["deck"] = 36
-						elif o == "oneTrump":
-							opts["twoTrumps"] = false
-						elif o == "firstBoutFive":
-							opts[o] = true
-				Net.send_msg({"t": "create", "name": player_name, "options": opts})
 		"state":
 			_on_state(msg)
 		"chat":
@@ -1391,12 +1518,23 @@ func _on_message(msg: Dictionary) -> void:
 		"error":
 			_play("error", 0.4)
 			_toast(str(msg.message))
+			if str(msg.message) == "Cette session a été ouverte ailleurs.":
+				# Une autre fenêtre a repris cette place : on ne se reconnecte pas (les deux se chasseraient sans fin).
+				Net.disconnect_from_server()
+				_reset_to_home()
+		"closed":
+			# L'hôte a arrêté la partie ou fermé son jeu : retour à l'accueil, sans se reconnecter.
+			if hosting:
+				return # c'est ce jeu qui arrête
+			Net.disconnect_from_server()
+			_reset_to_home()
+			_toast(str(msg.get("message", "L'hôte a arrêté la partie.")))
+			if autotest:
+				_autotest_finish(0, "partie arrêtée par l'hôte")
 		"left":
-			room = {}
-			game = {}
-			me = {}
-			last_room_json = ""
-			_show_screen("home")
+			if not hosting:
+				Net.disconnect_from_server()
+			_reset_to_home()
 
 
 func _add_chat(m: Dictionary, quiet := false) -> void:
@@ -1418,6 +1556,9 @@ func _bb(s: String) -> String:
 # ============================================================================ état
 func _on_state(msg: Dictionary) -> void:
 	room = msg.room
+	join_deadline = 0
+	online_info = ""
+	Net.eos_code = str(room.get("code", ""))
 	me = msg.me if msg.me is Dictionary else {}
 	if str(room.status) == "lobby":
 		game = {}
@@ -1425,31 +1566,11 @@ func _on_state(msg: Dictionary) -> void:
 		over_state = 0
 		over_overlay.visible = false
 		_show_screen("lobby")
-		if want_online and room.youAreHost:
-			want_online = false
-			_go_online()
+		_check_ad()
 		var j := JSON.stringify(room)
 		if j != last_room_json:
 			last_room_json = j
 			_render_lobby()
-		if autotest and auto_online and room.youAreHost and not auto_started:
-			if room.get("publicUrl") == null:
-				if not want_online and not shots_taken.has("0-online-demande"):
-					shots_taken["0-online-demande"] = true
-					_go_online()
-				return
-			auto_online = false
-			auto_started = true
-			print("lien en ligne : ", lobby_link.text)
-			get_tree().create_timer(1.0).timeout.connect(func():
-				_shot("0-salon-en-ligne")
-				_send({"t": "start"}))
-			return
-		if autotest and room.youAreHost and not auto_started:
-			auto_started = true
-			get_tree().create_timer(1.0).timeout.connect(func():
-				_shot("1-salon")
-				_send({"t": "start"}))
 		return
 	last_room_json = ""
 	var g: Dictionary = msg.game
@@ -1472,32 +1593,8 @@ func _on_state(msg: Dictionary) -> void:
 # ============================================================================ salon
 func _render_lobby() -> void:
 	lobby_code.text = str(room.code)
-	var tun: Dictionary = room.tunnel if room.get("tunnel") is Dictionary else {}
-	var tstate := str(tun.get("state", ""))
-	var tmsg := str(tun.get("message", "")) if tun.get("message") != null else ""
-	var online: bool = room.get("publicUrl") != null
-	var base := Net.url.replace("wss://", "https://").replace("ws://", "http://").trim_suffix("/ws")
-	var local_only := _is_local_url(Net.url)
-	if online:
-		base = str(room.publicUrl)
-	elif local_only and room.get("lanUrls") is Array and not room.lanUrls.is_empty():
-		base = str(room.lanUrls[0]) # « localhost » ne marche que sur ce PC : adresse du réseau local
-	lobby_link.text = "%s/?room=%s" % [base, room.code]
-	lobby_hint.remove_theme_color_override("font_color")
-	if online:
-		lobby_hint.text = "Partie en ligne : envoie ce lien à tes amis. Ils l'ouvrent dans leur navigateur, ou le collent dans le jeu Godot (champ « Serveur »)."
-	elif tstate == "starting":
-		lobby_link.text = "Ouverture de l'accès Internet…"
-		lobby_hint.text = tmsg if tmsg != "" else "Quelques secondes : le lien Internet va apparaître ici."
-	elif tstate == "error":
-		lobby_hint.text = tmsg
-		lobby_hint.add_theme_color_override("font_color", Color("#ff9a9a"))
-	elif local_only:
-		lobby_hint.text = "Ce lien ne marche que sur le même réseau (Wi-Fi de la maison). Pour des amis à distance : « Jouer en ligne »."
-	else:
-		lobby_hint.text = "Tes amis ouvrent ce lien dans leur navigateur, ou le collent dans le jeu Godot (champ « Serveur »)."
-	lobby_online_btn.visible = bool(room.youAreHost) and local_only and not online and tstate != "starting"
-	lobby_online_btn.text = "Réessayer l'accès Internet" if tstate == "error" else "Jouer en ligne : ouvrir l'accès Internet"
+	lobby_link.text = str(room.code)
+	_render_lobby_online()
 	for c in lobby_seats.get_children():
 		c.queue_free()
 	var host: bool = room.youAreHost
@@ -1556,6 +1653,44 @@ func _render_lobby() -> void:
 	btn_start.disabled = not host
 	btn_start.text = "Nouvelle partie" if int(room.gamesPlayed) > 0 else "Lancer la partie"
 	_render_options()
+
+
+## Ligne d'état du salon : la partie est-elle en ligne (annoncée chez Epic) ?
+func _render_lobby_online() -> void:
+	if room.is_empty():
+		return
+	lobby_hint.remove_theme_color_override("font_color")
+	lobby_retry.visible = false
+	lobby_private.visible = hosting
+	lobby_private.set_pressed_no_signal(not online_public)
+	var red := Color("#ff9a9a")
+	if not hosting:
+		var host_name := ""
+		for st in room.get("seats", []):
+			if st.get("isHost", false):
+				host_name = str(st.name)
+		lobby_hint.text = "Partie en ligne%s. Pour inviter d'autres amis, donne-leur le code." % ((" de %s" % host_name) if host_name != "" else "")
+		return
+	match Online.state:
+		"off":
+			lobby_hint.text = Online.error + " Tu peux jouer contre les bots, mais personne ne peut te rejoindre."
+			lobby_hint.add_theme_color_override("font_color", red)
+		"failed":
+			lobby_hint.text = Online.error + " Personne ne peut te rejoindre pour l'instant."
+			lobby_hint.add_theme_color_override("font_color", red)
+			lobby_retry.visible = true
+		"idle", "starting":
+			lobby_hint.text = "Connexion à Epic Online Services…"
+		_:
+			if not Online.is_hosting():
+				lobby_hint.text = Online.error if Online.error != "" else "Ouverture de la partie aux joueurs en ligne…"
+				lobby_retry.visible = Online.error != ""
+			elif not Online.is_advertised():
+				lobby_hint.text = "Annonce de la partie chez Epic…"
+			elif online_public:
+				lobby_hint.text = "En ligne : ta partie est dans la liste des parties publiques. Tes amis peuvent aussi entrer le code dans « Rejoindre »."
+			else:
+				lobby_hint.text = "En ligne, partie privée : tes amis entrent ce code dans « Rejoindre » sur l'écran d'accueil."
 
 
 func _option_visible(key: String, o: Dictionary) -> bool:
@@ -2115,7 +2250,20 @@ func _process(delta: float) -> void:
 			var tw := pass_btn.create_tween().set_loops(3)
 			tw.tween_property(pass_btn, "modulate", Color(1.4, 1.4, 1.0), 0.35)
 			tw.tween_property(pass_btn, "modulate", Color.WHITE, 0.35)
+	var now := Time.get_ticks_msec()
+	if screen == "home" and games_refresh_at > 0 and now >= games_refresh_at and Online.is_ready() and not autotest:
+		_refresh_games()
+	if join_deadline > 0 and now > join_deadline and room.is_empty():
+		# L'hôte reste injoignable (son jeu est fermé, ou la connexion passe mal).
+		join_deadline = 0
+		online_info = ""
+		Net.disconnect_from_server()
+		_render_home_status()
+		_toast("Impossible de joindre l'hôte de la partie. Réessaie dans un moment.")
+		if autotest:
+			_autotest_finish(1, "hôte injoignable")
 	if autotest:
+		_autotest_lobby()
 		_autotest_step(delta)
 
 
@@ -2299,7 +2447,7 @@ func _render_over() -> void:
 
 
 func _on_quit_game() -> void:
-	_send({"t": "leave"})
+	_leave_game()
 
 
 # ============================================================================ animations
@@ -2395,6 +2543,47 @@ func _banner(text: String) -> void:
 
 
 # ============================================================================ test automatique
+func _auto_create_options() -> Dictionary:
+	var opts := {"players": auto_players}
+	if auto_options != "":
+		for o in auto_options.split(","):
+			if o == "podkidnoy":
+				opts["transfer"] = false
+			elif o == "all":
+				opts["throwIn"] = "all"
+			elif o == "deck36":
+				opts["deck"] = 36
+			elif o == "oneTrump":
+				opts["twoTrumps"] = false
+			elif o == "firstBoutFive":
+				opts[o] = true
+	return opts
+
+
+## Salon de l'hôte : partie annoncée (--online), invités arrivés (--guests), puis lancement.
+func _autotest_lobby() -> void:
+	if screen != "lobby" or room.is_empty() or not room.get("youAreHost", false) or auto_started or not hosting:
+		return
+	if auto_online:
+		if not Online.is_advertised():
+			return
+		if not auto_code_printed:
+			auto_code_printed = true
+			print("[autotest] partie en ligne : %s (%s)" % [str(room.code), "privée" if auto_private else "publique"])
+			_shot("0-salon-en-ligne")
+	var humans := 0
+	for st in room.get("seats", []):
+		if str(st.kind) == "human" and st.get("connected", false):
+			humans += 1
+	if humans < 1 + auto_guests:
+		return
+	auto_started = true
+	get_tree().create_timer(1.0).timeout.connect(func():
+		_shot("1-salon")
+		_send({"t": "start"}))
+
+
+
 ## Joue tout seul en passant par les mêmes fonctions que la souris, et prend des captures.
 func _autotest_step(delta: float) -> void:
 	auto_timer += delta
